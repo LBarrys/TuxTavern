@@ -38,6 +38,9 @@ printf 'MZ\000\000.enigma1\000' >"$fx/evb/GAME.EXE"
 
 echo "== tt"
 run --version; check 'reports its version' 'tt 0.'
+# The command was renamed from tuxtavern; the docs must not run it under the old name.
+if grep -nE '(^|[ `(])tuxtavern( |$)' README.md DEVELOPING.md; then fail=$((fail + 1)); echo "FAIL the docs still run tuxtavern, not tt"
+else pass=$((pass + 1)); echo "  ok the docs run tt"; fi
 run --info "$fx/mv"; check 'MV is detected' 'engine:  mv'; check 'MV version is read' 'version: 1.6.1'
 run --info "$fx/mv/Game.exe"; check 'a Game.exe path means its folder' 'engine:  mv'
 run --info "$fx/mz"; check 'MZ is detected' 'engine:  mz'; check 'MZ version is read' 'version: 1.8.0'

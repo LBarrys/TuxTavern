@@ -48,7 +48,7 @@ tt --desktop GAME            # add it to the app launcher
   `*.tuxtavern.rb` (XP/VX/VX Ace) before its `Main`;
   `TUXTAVERN_DUMP_SCRIPTS=DIR` writes the game's scripts there, as written and as run.
 - **A shim breaks a game:** `TUXTAVERN_RGSS_SKIP=name,...` skips files in `lib/rgss/`.
-- **Faster XP/VX/VX Ace (experimental, x86-64):** `TUXTAVERN_YJIT=1 tuxtavern GAME`.
+- **Faster XP/VX/VX Ace (experimental, x86-64):** `TUXTAVERN_YJIT=1 tt GAME`.
 - **Garbled Japanese file names:** Node.js needs full ICU data (Alpine: `apk add icu-data-full`).
 - **Boxes instead of symbols in MV/MZ text:** install DejaVu (`font-dejavu`, `fonts-dejavu`, `dejavu-sans-fonts` or `ttf-dejavu`) or any font with them.
 
