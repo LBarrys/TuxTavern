@@ -250,33 +250,26 @@ for (const disabled of [false, true]) {
     }
   });
 
-  test('MV recovery and deliberate deletion survive restart, cache disabled=' + disabled, () => {
-    const { storage, lz } = localStorageContext({ disabled });
-    storage.writeText('file1.rpgsave.bak', lz.compressToBase64('backup'));
-    function restart() {
-      const { context, manager } = localStorageContext({ storage, disabled });
-      context.installNativeStorageManager();
-      return manager;
-    }
-    let manager = restart();
-    assert.equal(manager.localFileExists(1), true);
-    assert.equal(manager.loadFromLocalFile(1), 'backup');
-    manager.removeLocalFile(1);
-    manager = restart();
+  test('MV sees only primary saves across renames and restarts, cache disabled=' + disabled, () => {
+    const { context, manager, storage, lz } = localStorageContext({ disabled });
+    context.installNativeStorageManager();
+    manager.saveToLocalFile(1, 'primary');
+    manager.backup(1);
+    storage.rename('file1.rpgsave', 'file2.rpgsave');
     assert.equal(manager.localFileExists(1), false);
     assert.equal(manager.loadFromLocalFile(1), null);
-    assert.equal(storage.exists('file1.rpgsave.bak'), true);
-    manager.restoreBackup(1);
-    manager = restart();
-    assert.equal(manager.loadFromLocalFile(1), 'backup');
-    assert.equal(storage.exists('file1.rpgsave.deleted'), false);
-    manager.removeLocalFile(1);
-    manager.saveToLocalFile(1, 'new save');
-    assert.equal(restart().loadFromLocalFile(1), 'new save');
+    assert.equal(manager.loadFromLocalFile(2), 'primary');
+    assert.equal(lz.decompressFromBase64(storage.readText('file1.rpgsave.bak')), 'primary');
+    const restarted = localStorageContext({ storage, disabled });
+    restarted.context.installNativeStorageManager();
+    assert.equal(restarted.manager.localFileExists(1), false);
+    restarted.manager.restoreBackup(1);
+    assert.equal(restarted.manager.loadFromLocalFile(1), 'primary');
+    restarted.manager.removeLocalFile(1);
     assert.equal(storage.exists('file1.rpgsave.deleted'), false);
   });
 
-  test('MV decompression and backup read errors propagate, cache disabled=' + disabled, () => {
+  test('MV propagates primary decompression errors and ignores guest backups, cache disabled=' + disabled, () => {
     const { context, manager, storage, lz } = localStorageContext({ disabled });
     storage.writeText('file1.rpgsave', lz.compressToBase64('primary'));
     storage.writeText('file1.rpgsave.bak', lz.compressToBase64('backup'));
@@ -295,7 +288,7 @@ for (const disabled of [false, true]) {
       if (name.endsWith('.bak')) throw error;
       return readText.call(this, name);
     };
-    assert.throws(() => manager.loadFromLocalFile(1), caught => caught === error);
+    assert.equal(manager.loadFromLocalFile(1), null);
   });
 }
 
@@ -335,8 +328,6 @@ test('plugin filenames govern backup, deletion, recovery and restore', () => {
     manager.backup(id);
     assert.equal(lz.decompressFromBase64(storage.readText(filename + '.bak')), 'original');
     storage.remove(filename);
-    assert.equal(manager.localFileExists(id), true);
-    assert.equal(manager.loadFromLocalFile(id), 'original');
     manager.removeLocalFile(id);
     assert.equal(manager.localFileExists(id), false);
     assert.equal(manager.loadFromLocalFile(id), null);
@@ -516,12 +507,12 @@ test('decoded cache bypasses changed library state and decoding intrinsics', () 
   assert.equal(ctx.decodes, 5);
 });
 
-test('decoded cache preserves backup recovery and missing-file behavior', () => {
+test('decoded cache ignores backup and legacy deletion sidecars', () => {
   const { ctx, storage, manager } = decodedStorageContext();
   storage.writeText('file0.bak', 'backup');
-  assert.equal(manager.loadFromLocalFile(0), 'backup');
-  assert.equal(manager.loadFromLocalFile(0), 'backup');
-  assert.equal(ctx.decodes, 1);
+  assert.equal(manager.loadFromLocalFile(0), null);
+  assert.equal(manager.loadFromLocalFile(0), null);
+  assert.equal(ctx.decodes, 0);
   storage.writeText('file0.deleted', '');
   assert.equal(manager.loadFromLocalFile(0), null);
   storage.writeText('file0', 'replacement');
