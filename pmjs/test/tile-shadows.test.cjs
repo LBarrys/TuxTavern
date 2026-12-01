@@ -80,3 +80,16 @@ test('layers without shadows or missing slots are unchanged', () => {
   assert.deepEqual(created[0].handles, [7]);
   assert.deepEqual(fills, []);
 });
+
+// As upstream 972b3fe: pixi-tilemap's legacy shader sends sampler indices above three to its last atlas.
+test('legacy composite overflow selects the last atlas without changing authored points', () => {
+  const { ensure, created } = load();
+  const layer = { textures: Array.from({ length: 16 }, (_, i) => texture(100 + i)), _pmjsNativeGeneration: 0,
+    pointsBuf: [...tile(15), ...tile(16), ...tile(19)] };
+  layer.parent = { texPerChild: 16, children: [layer, {}] };
+  const authored = layer.pointsBuf.slice();
+  assert.ok(ensure(layer));
+  const points = created[0].points;
+  assert.deepEqual([points[8], points[17], points[26]], [15, 12, 15]);
+  assert.deepEqual(layer.pointsBuf, authored);
+});

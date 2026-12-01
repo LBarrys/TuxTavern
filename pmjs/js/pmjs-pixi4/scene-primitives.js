@@ -470,9 +470,17 @@ function ensureNativeRectTileLayer(layer) {
   // Texture index -1 is a shadow (ShaderTilemap._drawShadow), which pixi-tilemap paints in
   // its shadowColor; it gets a texture of that colour. A tile naming a slot the layer lacks
   // draws nothing in WebGL, so missing slots get a blank texture.
+  // The legacy shader of a composite's first 16-texture layer sends sampler indices above three to
+  // its last atlas (as upstream 972b3fe); those are remapped below, not given blank textures.
+  var composite = layer.parent;
+  var legacyComposite = handles.length === 16 && composite && composite.texPerChild === 16 &&
+    composite.children.length > 1 && composite.children[0] === layer;
+  var legacySlot = function(slot) {
+    return legacyComposite && Number.isInteger(slot) && slot >= 16 && slot <= 0x7fffffff ? 12 + (slot & 3) : slot;
+  };
   var highestSlot = -1, shadowSlot = -1;
   for (var record = 8; record < points.length; record += 9) {
-    if (points[record] > highestSlot) highestSlot = points[record];
+    if (legacySlot(points[record]) > highestSlot) highestSlot = legacySlot(points[record]);
     if (points[record] < 0) shadowSlot = 0;
   }
   while (handles.length <= highestSlot) {
@@ -516,6 +524,13 @@ function ensureNativeRectTileLayer(layer) {
         if (transferredPoints === points) transferredPoints = Float32Array.from(points);
         for (var shadowRecord = 8; shadowRecord < transferredPoints.length; shadowRecord += 9) {
           if (transferredPoints[shadowRecord] < 0) transferredPoints[shadowRecord] = shadowSlot;
+        }
+      }
+      if (legacyComposite) {
+        for (var slotRecord = 8; slotRecord < points.length; slotRecord += 9) {
+          if (legacySlot(points[slotRecord]) === points[slotRecord]) continue;
+          if (transferredPoints === points) transferredPoints = points.slice();
+          transferredPoints[slotRecord] = legacySlot(points[slotRecord]);
         }
       }
       var nativeLayer = NativeHost.render.createTileLayer(transferredPoints, handles);
