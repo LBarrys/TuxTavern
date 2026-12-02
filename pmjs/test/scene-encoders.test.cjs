@@ -166,6 +166,7 @@ test('local mode retains window and per-node preparation', () => {
     window[method] = () => { calls.push(method); };
   }
   const child = window.addChild(sprite());
+  for (let i = 0; i < 3; i++) window.addChild(sprite());
   const prepare = sandbox.PMJS.pixi4.scenePreparation.prepare;
   sandbox.PMJS.pixi4.scenePreparation.prepare = function(node, resolution, prepared) {
     assert.equal(prepared, false);
@@ -2803,4 +2804,20 @@ test('picture renderer sprites keep floating-point texture coordinates', () => {
   const packet = submitted.at(-1);
   assert.deepEqual([1, 2, 3].map(index => packetNode(packet, index).flags & 131072),
     [0, 131072, 131072]);
+});
+
+test('MV picture sprites keep floating-point texture coordinates in plain-sprite segments', () => {
+  // MV's Sprite_Picture sets _isPicture, and _pictureContainer holds every picture as siblings.
+  const { sandbox, sprite, submitted } = makeHarness();
+  let segments = 0;
+  const write = sandbox.writeNativePlainSpriteSegment;
+  sandbox.writeNativePlainSpriteSegment = function(...args) { segments++; return write(...args); };
+  const root = new sandbox.PIXI.Container();
+  for (let i = 0; i < 4; i++) root.addChild(Object.assign(sprite(), { pluginName: 'sprite', _isPicture: true }));
+  root.addChild(sprite());
+  sandbox.renderNativeStage(root);
+  const packet = submitted.at(-1);
+  assert.equal(segments, 1);
+  assert.deepEqual([1, 2, 3, 4, 5].map(index => packetNode(packet, index).flags & 131072),
+    [131072, 131072, 131072, 131072, 0]);
 });
