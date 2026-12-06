@@ -392,6 +392,7 @@ Object.assign(Karryn.prototype, {
   kissingMouthDesireRequirement() { return 30; },
   damageClothing(damage) { this._clothingDurability -= damage; return damage; },
   setCooldown(id, turns) { this._cooldowns[id] = turns; },
+  checkForOrgasm() { if (this._tp >= this.orgasmPoint()) this.orgasms = (this.orgasms || 0) + 1; },
 });
 w.Game_Actor = Karryn;
 w.Game_BattlerBase = Karryn;
@@ -423,6 +424,24 @@ karryn.setCooldown(7, 3);
 is('the rules stop clothing damage, cooldowns and desire requirements',
   [karryn._clothingDurability, karryn._cooldowns[7], karryn.kissingMouthDesireRequirement()], [200, 0, 0]);
 is('for Karryn alone', new Actor(2, 'Guard') instanceof Karryn, false);
+to('No orgasm');
+frame('ok');
+karryn.setTp(150);
+karryn.checkForOrgasm();
+is('no orgasm keeps her pleasure just short of it, and she does not have one', [karryn._tp, karryn.orgasms], [99, undefined]);
+karryn._tp = 120;
+karryn.checkForOrgasm();
+is('not even when her orgasm point drops below her pleasure', karryn.orgasms, undefined);
+const other = Object.assign(new Karryn(), { actorId: () => 2 });
+other.setTp(150);
+other.checkForOrgasm();
+is('for Karryn alone: anyone else still has one', [other._tp, other.orgasms], [150, 1]);
+frame('ok');
+karryn.setTp(150);
+karryn.checkForOrgasm();
+is('switched off, she has one again', [karryn._tp, karryn.orgasms], [150, 1]);
+karryn._tp = 0;
+delete karryn.orgasms;
 // RemtairyKarryn.js: tear her clothes and look again, until they are ruined.
 Object.assign(karryn, { _todayTriggeredNightMode: true, nightModeOff: 0 });
 Karryn.prototype.refreshNightModeSettings = function () {
