@@ -44,6 +44,7 @@
         typeof Graphics._renderer._pmjsSyncPresentation === 'function') {
       Graphics._renderer._pmjsSyncPresentation();
     }
+    if (PMJS.mv && PMJS.mv.presentError) PMJS.mv.presentError();
   }
 
   globalThis.pmjsMvTick = pmjsMvTick;

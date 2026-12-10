@@ -58,6 +58,9 @@
     "js/pmjs-rpgmaker/native-audio.js",
     "js/pmjs-mv/audio.js",
     "js/pmjs-rpgmaker/main-loop.js",
+    "js/pmjs-web/fallback-font.js",
+    "js/pmjs-rpgmaker/error-overlay.js",
+    "js/pmjs-mv/error-overlay.js",
     "js/pmjs-mv/main-loop.js",
     "js/pmjs-mv/boot.js",
     "js/pmjs-mv/bootstrap.js"

@@ -45,8 +45,10 @@ function createHostContext(native, { graphics = true } = {}) {
       pageToCanvasX(x) { return Math.round((x - canvas.offsetLeft) / this._realScale); },
       pageToCanvasY(y) { return Math.round((y - canvas.offsetTop) / this._realScale); }
     };
-    const file = path.resolve(__dirname, '../../js/pmjs-mz/graphics.js');
-    vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
+    for (const module of ['pmjs-rpgmaker/error-overlay', 'pmjs-mz/graphics']) {
+      const file = path.resolve(__dirname, '../../js', module + '.js');
+      vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
+    }
     context.PMJS.methods.install();
   }
   return context;

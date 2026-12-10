@@ -30,48 +30,8 @@
     var size = screenSize(), width = size.width, height = size.height;
     var canvas = errorView.canvas;
     if (!canvas) canvas = errorView.canvas = document.createElement('canvas');
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
-    var context = canvas.getContext('2d');
-    context.clearRect(0, 0, width, height);
-    context.fillStyle = 'rgba(0,0,0,0.9)';
-    context.fillRect(0, 0, width, height);
-    context.fillStyle = '#ffffff';
-    context.font = '20px rmmz-mainfont, GameFont, sans-serif';
-    context.textBaseline = 'top';
-    var fallback = false;
-    try { context.measureText('Retry'); } catch (_) { fallback = true; }
-    function measure(text) { return fallback ? text.length * 12 : context.measureText(text).width; }
-    function text(text, x, y) {
-      if (fallback) PMJS.web.fallbackText(context, text, x, y);
-      else context.fillText(text, x, y);
-    }
-    var margin = Math.min(24, width / 8), y = margin;
-    var lines = (errorView.name + '\n' + errorView.message).split('\n');
-    lines.forEach(function(line) {
-      var rest = line;
-      do {
-        var count = rest.length;
-        while (count > 1 && measure(rest.slice(0, count)) > width - margin * 2) count--;
-        text(rest.slice(0, count), margin, y);
-        rest = rest.slice(count);
-        y += 25;
-      } while (rest && y < height - 80);
-    });
-    errorView.button = null;
-    if (retryButton()) {
-      var buttonWidth = Math.min(180, width - margin * 2);
-      var buttonY = Math.max(margin, height - 64);
-      errorView.button = { x: (width - buttonWidth) / 2, y: buttonY,
-        width: buttonWidth, height: 40 };
-      context.fillStyle = '#404040';
-      context.fillRect(errorView.button.x, buttonY, buttonWidth, 40);
-      context.fillStyle = '#ffffff';
-      context.textAlign = 'center';
-      if (fallback) text('Retry', width / 2 - measure('Retry') / 2, buttonY + 8);
-      else text('Retry', width / 2, buttonY + 8);
-      context.textAlign = 'start';
-    }
+    errorView.button = PMJS.rpgmaker.paintError(canvas, width, height, '20px rmmz-mainfont, GameFont, sans-serif',
+      errorView.name + '\n' + errorView.message, !!retryButton());
     errorView.width = width;
     errorView.height = height;
   }
