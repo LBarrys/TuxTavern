@@ -2145,12 +2145,11 @@ void Renderer::renderScene() {
       } else {
         glUniform1i(uniforms.maskEnabled, 0);
       }
-      for (const auto& batch : layer->second.batches) {
-        glUniform1i(uniforms.texturePremultiplied, batch.premultiplied);
+      const auto bindTile = [&](const TileBatch& batch, int premultiplied, int size) {
+        glUniform1i(premultiplied, batch.premultiplied);
         if (bitmapMaterial) glUniform1i(uniforms.mvPremultipliedInput,
           batch.premultiplied || bitmapMaterial->alphaMode == AlphaMode::premultiplied);
-        glUniform2f(uniforms.textureSize,
-                    static_cast<float>(batch.textureWidth),
+        glUniform2f(size, static_cast<float>(batch.textureWidth),
                     static_cast<float>(batch.textureHeight));
         glBindTexture(GL_TEXTURE_2D, batch.texture);
         const auto nearest = textureNearestState_.find(batch.texture);
@@ -2162,7 +2161,21 @@ void Renderer::renderScene() {
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
                           operation.nearest ? GL_NEAREST : GL_LINEAR);
         }
-        glDrawArrays(GL_TRIANGLES, batch.first, batch.count);
+      };
+      const auto& batches = layer->second.batches;
+      // The overlay programs read one texture.
+      if (!usesOverlay && layer->second.draws.empty()) pairTileBatches(layer->second);
+      const auto drawCount = usesOverlay ? batches.size() : layer->second.draws.size();
+      for (std::size_t index = 0; index < drawCount; ++index) {
+        const auto draw = usesOverlay ? TileDraw{index, index, batches[index].first, batches[index].count} :
+          layer->second.draws[index];
+        if (draw.secondTexture != draw.texture) {
+          glActiveTexture(GL_TEXTURE3);
+          bindTile(batches[draw.secondTexture], uniforms.secondPremultiplied, uniforms.secondTextureSize);
+          glActiveTexture(GL_TEXTURE0);
+        }
+        bindTile(batches[draw.texture], uniforms.texturePremultiplied, uniforms.textureSize);
+        glDrawArrays(GL_TRIANGLES, draw.first, draw.count);
         if (diagnostics_) {
           ++stats_.drawCalls;
           if (operation.primitive == RenderCommand::Primitive::mesh) ++stats_.meshDrawCalls;

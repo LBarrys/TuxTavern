@@ -371,6 +371,7 @@ Renderer::TileProgramUniforms Renderer::queryTileProgramUniforms(std::uint32_t p
   uniforms.screen = glGetUniformLocation(program, "screenSize");
   uniforms.animation = glGetUniformLocation(program, "animationOffset");
   uniforms.textureSize = glGetUniformLocation(program, "imageDimensions");
+  uniforms.secondTextureSize = glGetUniformLocation(program, "secondDimensions");
   uniforms.color = glGetUniformLocation(program, "color");
   uniforms.overlayColor = glGetUniformLocation(program, "meshPostTintOverlayColor");
   uniforms.trianglePaintEnabled = glGetUniformLocation(program, "trianglePaintEnabled");
@@ -384,6 +385,7 @@ Renderer::TileProgramUniforms Renderer::queryTileProgramUniforms(std::uint32_t p
   uniforms.nearestSampling = glGetUniformLocation(program, "nearestSampling");
   uniforms.mvPremultipliedInput = glGetUniformLocation(program, "mvPremultipliedInput");
   uniforms.texturePremultiplied = glGetUniformLocation(program, "texturePremultiplied");
+  uniforms.secondPremultiplied = glGetUniformLocation(program, "secondPremultiplied");
   uniforms.maskEnabled = glGetUniformLocation(program, "maskEnabled");
   uniforms.maskImage = glGetUniformLocation(program, "maskImage");
   uniforms.maskTransform = glGetUniformLocation(program, "maskTransform");
@@ -545,6 +547,12 @@ void Renderer::createPixiPrograms(const std::string& precision) {
   tileProgram_ = tile;
   nearestTileProgram_ = nearestTile;
   if (nearestTileProgram_) nearestTileUniforms_ = queryTileProgramUniforms(nearestTileProgram_);
+  // Units 1 and 2 hold the mask and the triangle coverage.
+  for (const auto program : {tileProgram_, nearestTileProgram_}) {
+    if (!program) continue;
+    glUseProgram(program);
+    glUniform1i(glGetUniformLocation(program, "secondImage"), 3);
+  }
   meshPostTintOverlayProgram_ = meshOverlay;
   canvasTriangleBitmapProgram_ = canvasTriangleBitmap;
   queryFilterProgramUniforms();

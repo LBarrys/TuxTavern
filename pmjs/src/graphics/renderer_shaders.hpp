@@ -1008,6 +1008,9 @@ constexpr const char* tileVertexSource = R"(#version 300 es
   layout(location = 2) in vec2 animationFactor;
   layout(location = 3) in vec4 preparedMapping;
   layout(location = 4) in vec4 sourceFrame;
+  // 1 where the tile is in the draw's second texture.
+  layout(location = 5) in float secondTexture;
+  flat out highp float tileSecond;
 #ifdef PMJS_NEAREST_TILE
   out highp vec2 logicalUv;
 #else
@@ -1021,9 +1024,11 @@ constexpr const char* tileVertexSource = R"(#version 300 es
   uniform highp mat3 targetProjection;
   uniform vec2 screenSize;
   uniform vec2 animationOffset;
-  uniform vec2 imageDimensions;
+  uniform vec2 imageDimensions, secondDimensions;
   out highp vec2 vertexUv;
   void main() {
+    tileSecond = secondTexture;
+    vec2 dimensions = secondTexture > 0.5 ? secondDimensions : imageDimensions;
     vec2 pixel = (world * vec3(localPosition, 1.0)).xy;
     gl_Position = vec4(pixel.x / screenSize.x * 2.0 - 1.0,
                        1.0 - pixel.y / screenSize.y * 2.0, 0.0, 1.0);
@@ -1031,13 +1036,12 @@ constexpr const char* tileVertexSource = R"(#version 300 es
     gl_Position.xy = (targetProjection * vec3(gl_Position.xy, 1.0)).xy;
     vec2 source = sourcePixel + animationFactor * animationOffset;
 #ifdef PMJS_NEAREST_TILE
-    vec2 dimensions = imageDimensions;
     logicalUv = source / (preparedMapping.z > 0.0 ? preparedMapping.zw : dimensions);
     vertexUv = (source + preparedMapping.xy) / dimensions;
 #else
     meshLocalPosition = localPosition;
     tileMapping = preparedMapping;
-    vec2 logicalDimensions = preparedMapping.z > 0.0 ? preparedMapping.zw : imageDimensions;
+    vec2 logicalDimensions = preparedMapping.z > 0.0 ? preparedMapping.zw : dimensions;
     tileFrame = sourceFrame + vec4(animationFactor * animationOffset,
       animationFactor * animationOffset);
     vertexUv = source;
@@ -1050,9 +1054,10 @@ constexpr const char* nearestTileFragmentSource = R"(#version 300 es
   uniform highp vec4 color;
   in highp vec2 vertexUv;
   in highp vec2 logicalUv;
-  uniform highp sampler2D image;
-  uniform bool texturePremultiplied;
-  highp vec4 tileSample(highp vec2 uv) { return texture(image, uv); }
+  uniform highp sampler2D image, secondImage;
+  uniform bool texturePremultiplied, secondPremultiplied;
+  flat in highp float tileSecond;
+  highp vec4 tileSample(highp vec2 uv) { return tileSecond > 0.5 ? texture(secondImage, uv) : texture(image, uv); }
   out highp vec4 outputColor;
   void main() {
     // Out-of-sheet rectangles retain transparent slot padding, even for tiny sheets.
@@ -1062,7 +1067,7 @@ constexpr const char* nearestTileFragmentSource = R"(#version 300 es
     sampled.rgb *= color.rgb;
     sampled.a *= color.a;
     outputColor = sampled;
-    outputColor.rgb *= texturePremultiplied ? color.a : outputColor.a;
+    outputColor.rgb *= (tileSecond > 0.5 ? secondPremultiplied : texturePremultiplied) ? color.a : outputColor.a;
   }
 )";
 constexpr const char* blockSpriteSamplingSource = R"(
@@ -1612,10 +1617,16 @@ constexpr const char* tileFragmentSource = R"(#version 300 es
   uniform highp vec4 color;
   uniform bool texturePremultiplied;
   uniform highp vec2 imageDimensions;
-  highp vec4 tileSample(highp vec2 uv) { return texture(image, uv); }
-  highp vec4 tileFetch(ivec2 pixel) { return texelFetch(image, pixel, 0); }
-  ivec2 tileDimensions() { return textureSize(image, 0); }
 #ifndef PMJS_MESH_POST_TINT_OVERLAY
+  uniform highp sampler2D secondImage;
+  uniform bool secondPremultiplied;
+  uniform highp vec2 secondDimensions;
+  flat in highp float tileSecond;
+  highp vec4 tileSample(highp vec2 uv) { return tileSecond > 0.5 ? texture(secondImage, uv) : texture(image, uv); }
+  highp vec4 tileFetch(ivec2 pixel) {
+    return tileSecond > 0.5 ? texelFetch(secondImage, pixel, 0) : texelFetch(image, pixel, 0);
+  }
+  ivec2 tileDimensions() { return tileSecond > 0.5 ? textureSize(secondImage, 0) : textureSize(image, 0); }
   flat in highp vec4 tileMapping;
   flat in highp vec4 tileFrame;
   uniform bool tileFrameEnabled;
@@ -1633,7 +1644,8 @@ constexpr const char* tileFragmentSource = R"(#version 300 es
     }
     uv = clamp(uv, tileFrame.xy, tileFrame.zw);
     // Keep pixel coordinates through interpolation, as the tile shader does.
-    highp vec2 logicalDimensions = tileMapping.z > 0.0 ? tileMapping.zw : imageDimensions;
+    highp vec2 logicalDimensions = tileMapping.z > 0.0 ? tileMapping.zw :
+      tileSecond > 0.5 ? secondDimensions : imageDimensions;
     uv *= vec2(1.0) / logicalDimensions;
     // Tile sheets occupy transparent padded slots in the reference renderer.
     // Sampling beyond the logical sheet must not stretch its edge pixels.
@@ -1928,6 +1940,7 @@ constexpr const char* tileFragmentSource = R"(#version 300 es
     else sampled = tileTexel(vertexUv);
 #else
     sampled = tileTexel(vertexUv);
+    if (tileSecond > 0.5) sampledPremultiplied = secondPremultiplied;
 #endif
     sampled.rgb *= color.rgb;
 #ifdef PMJS_MESH_POST_TINT_OVERLAY

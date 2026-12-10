@@ -343,6 +343,7 @@ class Renderer {
     int screen = -1;
     int animation = -1;
     int textureSize = -1;
+    int secondTextureSize = -1;
     int color = -1;
     int overlayColor = -1;
     int trianglePaintEnabled = -1;
@@ -356,6 +357,7 @@ class Renderer {
     int nearestSampling = -1;
     int mvPremultipliedInput = -1;
     int texturePremultiplied = -1;
+    int secondPremultiplied = -1;
     int maskEnabled = -1;
     int maskImage = -1;
     int maskTransform = -1;
@@ -373,6 +375,12 @@ class Renderer {
     ImageHandle image = 0;
   };
 
+  // Consecutive tile batches that use at most two textures, drawn at once (indices into batches).
+  struct TileDraw {
+    std::size_t texture = 0, secondTexture = 0;
+    std::int32_t first = 0, count = 0;
+  };
+
   struct TileLayerResource {
     std::uint32_t vertexArray = 0;
     std::uint32_t vertexBuffer = 0;
@@ -382,6 +390,9 @@ class Renderer {
     bool triangleSourceMappingEnabled = false;
     std::array<float, 4> triangleSourceMapping{};
     std::vector<TileBatch> batches;
+    // Empty until drawn, and again whenever the batches' textures may have changed.
+    std::vector<TileDraw> draws;
+    std::uint32_t secondTextureBuffer = 0;
     std::uint32_t owners = 1;
     std::uint32_t queuedReferences = 0;
     std::vector<TileLayerTile> tiles;
@@ -400,6 +411,7 @@ class Renderer {
   TileProgramUniforms nearestTileUniforms_;
 
   std::uint32_t createOrdinaryTileLayer(std::vector<TileLayerTile> tiles);
+  void pairTileBatches(TileLayerResource& layer);
   bool prepareTileLayer(TileLayerResource& layer, const std::array<float, 2>& animation, bool nearest);
 
   struct PrimitiveSurfaceResource {

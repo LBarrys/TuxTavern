@@ -554,11 +554,46 @@ bool Renderer::queueTiled(ImageHandle image,
   return true;
 }
 
+// Map layers alternate between tilesets, so drawing two textures at once saves most draw calls.
+void Renderer::pairTileBatches(TileLayerResource& layer) {
+  std::vector<std::uint8_t> second;
+  for (std::size_t index = 0; index < layer.batches.size(); ++index) {
+    const auto& batch = layer.batches[index];
+    auto* draw = layer.draws.empty() ? nullptr : &layer.draws.back();
+    const bool first = draw && layer.batches[draw->texture].texture == batch.texture;
+    if (draw && !first && draw->secondTexture == draw->texture) draw->secondTexture = index;
+    if (!draw || (!first && layer.batches[draw->secondTexture].texture != batch.texture)) {
+      layer.draws.push_back({index, index, batch.first, 0});
+      draw = &layer.draws.back();
+    }
+    draw->count += batch.count;
+    second.insert(second.end(), static_cast<std::size_t>(batch.count),
+      layer.batches[draw->texture].texture != batch.texture);
+  }
+  if (layer.draws.size() == layer.batches.size() && !layer.secondTextureBuffer) return;
+  if (!layer.secondTextureBuffer) glGenBuffers(1, &layer.secondTextureBuffer);
+  glBindVertexArray(layer.vertexArray);
+  glBindBuffer(GL_ARRAY_BUFFER, layer.secondTextureBuffer);
+  while (glGetError() != GL_NO_ERROR) {}
+  glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(second.size()), second.data(), GL_DYNAMIC_DRAW);
+  if (glGetError() == GL_NO_ERROR) {
+    glEnableVertexAttribArray(5);
+    glVertexAttribPointer(5, 1, GL_UNSIGNED_BYTE, GL_FALSE, 0, nullptr);
+    if (diagnostics_) ++stats_.bufferUploads;
+    return;
+  }
+  glDisableVertexAttribArray(5);
+  layer.draws.clear();
+  for (std::size_t index = 0; index < layer.batches.size(); ++index)
+    layer.draws.push_back({index, index, layer.batches[index].first, layer.batches[index].count});
+}
+
 bool Renderer::prepareTileLayer(TileLayerResource& layer,
     const std::array<float, 2>& animation, bool nearest) {
   if (layer.tiles.empty()) {
     if (layer.mappedEpoch == images_.textureEpoch()) return true;
     layer.nearestTileMapping = layer.nearestTileGeometry;
+    layer.draws.clear();
     for (auto& batch : layer.batches) {
       // Derived textures can be replaced while the logical image and geometry survive.
       const auto image = batch.premultiplied ? images_.lookupPremultiplied(batch.image) : images_.lookup(batch.image);
@@ -643,6 +678,7 @@ bool Renderer::prepareTileLayer(TileLayerResource& layer,
     if (diagnostics_) ++stats_.bufferUploads;
   }
   layer.tileVertices = std::move(vertices); layer.batches = std::move(batches);
+  layer.draws.clear();
   layer.mappedAnimation = animation; layer.mappedNearest = nearest;
   layer.mappedEpoch = images_.textureEpoch(); layer.mappedReady = true;
   layer.nearestTileMapping = nearestMapping;
@@ -954,6 +990,7 @@ bool Renderer::releaseTileLayer(std::uint32_t layer) {
 
 void Renderer::releaseTileLayerResource(TileLayerResource& resource) {
   if (resource.vertexBuffer) glDeleteBuffers(1, &resource.vertexBuffer);
+  if (resource.secondTextureBuffer) glDeleteBuffers(1, &resource.secondTextureBuffer);
   if (resource.vertexArray) glDeleteVertexArrays(1, &resource.vertexArray);
   for (const auto image : resource.images) images_.release(image);
 }
@@ -1180,7 +1217,7 @@ std::size_t Renderer::tileGeometryGpuBytes() const {
 std::size_t Renderer::tileGeometryCpuBytes() const {
   std::size_t bytes = 0;
   for (const auto& [_, layer] : tileLayers_) bytes += layer.tiles.capacity()*sizeof(TileLayerTile)+
-    layer.tileVertices.capacity()*sizeof(float)+layer.images.capacity()*sizeof(ImageHandle)+layer.batches.capacity()*sizeof(TileBatch);
+    layer.tileVertices.capacity()*sizeof(float)+layer.images.capacity()*sizeof(ImageHandle)+layer.batches.capacity()*sizeof(TileBatch)+layer.draws.capacity()*sizeof(TileDraw);
   return bytes;
 }
 std::size_t Renderer::renderTargetBytes() const {
