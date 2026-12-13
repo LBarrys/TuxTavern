@@ -231,6 +231,14 @@
       "modules": [
         "js/pmjs-plugins/yanfly-item-core.js"
       ]
+    },
+    {
+      "plugins": [
+        "KNS_HnLight"
+      ],
+      "modules": [
+        "js/pmjs-plugins/kns-hn-light.js"
+      ]
     }
   ]
 }

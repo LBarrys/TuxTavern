@@ -396,6 +396,12 @@
       "license": "MIT",
       "notice": "LICENSE"
     },
+    "js/pmjs-plugins/kns-hn-light.js": {
+      "origin": "compatibility",
+      "source": "PMJS",
+      "license": "MIT",
+      "notice": "LICENSE"
+    },
     "js/pmjs-plugins/yanfly-common-event-menu.js": {
       "origin": "compatibility",
       "source": "PMJS",
