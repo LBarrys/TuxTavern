@@ -816,3 +816,20 @@ test('direct MV audio construction infers recognized folders and preserves expli
   new context.WebAudio('custom/se/tone.ogg');
   assert.deepEqual(intents, ['effect', 'music', 'ambient', 'jingle', 'unknown', 'music', 'unknown', 'effect']);
 });
+
+// ThroughFailedToLoad (in Nymphomania Priestess) makes ResourceHandler.createLoader return null for
+// audio, so a missing file is skipped: stock MV marks the sound failed instead of retrying.
+test('MV missing audio without a loader fails quietly, as stock MV does', () => {
+  const context = contextFor({ hasEncryptedAudio: false });
+  context.console = { log() {}, error() {} };
+  context.ResourceHandler = { createLoader() { return null; } };
+  context.NativeHost.media.loadAudio = () => { throw new Error('missing audio'); };
+  let audio;
+  assert.doesNotThrow(() => {
+    audio = new context.WebAudio('audio/se/Equip3.ogg');
+    audio.play(false, 0);
+    audio._poll();
+  });
+  assert.equal(audio.isError(), true);
+  assert.equal(audio.isReady(), false);
+});

@@ -34,7 +34,10 @@ function MvNativeWebAudio(url, intent) {
 
   if (typeof ResourceHandler !== 'undefined' && typeof ResourceHandler.createLoader === 'function') {
     var epoch = this._loadEpoch;
-    var resign = this._voice.configureLoadRetry(function() { self._loader(); });
+    // A plugin may give audio no loader (ThroughFailedToLoad): then, as in MV, the sound just fails.
+    var resign = this._voice.configureLoadRetry(function() {
+      if (self._loader) self._loader(); else resign();
+    });
     this._loader = ResourceHandler.createLoader(this._url, function() {
       if (epoch === self._loadEpoch) self._load(self._url);
     }, resign);
