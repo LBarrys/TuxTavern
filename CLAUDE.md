@@ -39,8 +39,8 @@ Runs Windows RPG Maker XP/VX/VX Ace/MV/MZ games natively on Linux (glibc or musl
   (`_rpgmCheats`, `@rpgm_cheats`: names kept from rpgm so old saves keep it).
 - A fix for one game names the plugin or game in its comment or test, so it can be traced.
 
-## README rules
+## README and wiki rules
 
-- Fewest words possible. Lists and tables over paragraphs.
-- Only what a user needs to install, run, or fix a game. No internals.
-- A new feature gets one line at most.
+- `README.md`: the bare minimum to install and run a game, and a link to `wiki/`. Nothing else.
+- `wiki/`: everything a user may need (options, settings, cheats, fixes, modding), in detail.
+  Lists and tables over paragraphs; no internals. A new feature or setting goes on its wiki page.
