@@ -33,24 +33,6 @@ Turn it off for a game with `tt --no-cheat GAME`.
 | Switches, Variables | Set the game's switches and variables by name |
 | Teleport | Jump to any map and position |
 
-## Karryn's Prison
-
-Karryn's Prison gets extra pages, built on the game's own methods (the same ones its mods use), so
-they follow the game's rules and keep working with CC_Mod and other mods.
-
-| Page | What it changes |
-|---|---|
-| Karryn | Stamina, energy, willpower, pleasure, fatigue, sleep quality, cockiness, her five desires, clothing durability and stage, panties, gloves and hat, warden level, edict points. Rules: no clothing damage, no skill cooldowns, no desire requirements, no orgasm (Karryn only; enemies still can) |
-| Stats | Each stat's level, experience and bonus |
-| Sex levels | Each skill's level, from kissing to masochism |
-| Prison | Order, base control, corruption, guard aggression; start or end each level's riot |
-| Side jobs | Reputation, fame and notoriety for the bar, receptionist, glory hole, strip club and gym |
-| Liquids | Every liquid on Karryn's body and the floor |
-| Titles | Which titles she has |
-| Passives | Which passives she has, including the character creator's |
-| Edicts | Buy edicts; the game's requirements and costs still apply |
-| Battle | Karryn: full or empty stamina, energy and willpower, aroused, orgasm, desires, drunkenness, side job time. Enemies: no stamina, aroused, orgasm, horny, recover all |
-
 ## What is kept
 
 Cheat settings that should last (god mode, no clip, speeds, no random battles, and the Karryn
