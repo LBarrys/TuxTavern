@@ -15,7 +15,7 @@ It is one command, `tt`, in front of two engines:
 
 - [Installing](Installing.md): building, packages per distribution, updating, removing.
 - [Running games](Running-games.md): `tt` options, packed games, RTPs, where files go.
-- [Cheat menu](Cheat-menu.md): the F8 menu, and its extra pages for Karryn's Prison.
+- [Cheat menu](Cheat-menu.md): the F8 menu.
 - [Settings](Settings.md): every environment variable, and per-game `tuxtavern.env`.
 - [Troubleshooting](Troubleshooting.md): what to do when a game misbehaves.
 - [Modding and fixes](Modding.md): your own scripts, mod files, save editing.
