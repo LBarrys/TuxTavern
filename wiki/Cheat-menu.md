@@ -35,6 +35,5 @@ Turn it off for a game with `tt --no-cheat GAME`.
 
 ## What is kept
 
-Cheat settings that should last (god mode, no clip, speeds, no random battles, and the Karryn
-rules) are stored in the save, on the player, and come back when you load it. They use the same names as rpgm, so saves made
+Cheat settings that should last (god mode, no clip, speeds, no random battles) are stored in the save, on the player, and come back when you load it. They use the same names as rpgm, so saves made
 with rpgm keep theirs. Numbers you set (gold, items, levels) are simply part of the game state.
