@@ -5,7 +5,7 @@ It is one command, `tt`, in front of two engines:
 
 | Game | Engine |
 |---|---|
-| MV (Pixi 4 or Pixi 7, as in Karryn's Prison), MZ, `package.nw` | [PMJS](https://github.com/bbbreaddd/pmjs): the game's own JavaScript on Node.js, drawn with OpenGL ES |
+| MV (Pixi 4 or Pixi 7), MZ, `package.nw` | [PMJS](https://github.com/bbbreaddd/pmjs): the game's own JavaScript on Node.js, drawn with OpenGL ES |
 | XP, VX, VX Ace | [mkxp-z](https://github.com/mkxp-z/mkxp-z): the game's own Ruby scripts on a reimplementation of RGSS |
 | Enigma Virtual Box `.exe`, or an NW.js `.exe` with the game inside | unpacked on first run, then as above |
 
