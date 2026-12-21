@@ -22,6 +22,11 @@
 #ifndef BINDING_UTIL_H
 #define BINDING_UTIL_H
 
+// SDL's and Ruby's configuration headers both define SIZEOF_VOIDP, to the same size. SDL's goes
+// first and Ruby's replaces it, so no file warns of a redefinition, in either include order
+// (SDL 2 through sdl2-compat with Ruby 4.0; TuxTavern).
+#include <SDL_stdinc.h>
+#undef SIZEOF_VOIDP
 #include <ruby.h>
 #ifndef MKXPZ_LEGACY_RUBY
 #include <ruby/version.h>

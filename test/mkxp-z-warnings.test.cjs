@@ -1,6 +1,6 @@
 'use strict';
 
-// mkxp-z/ builds (tools/apk.sh -m or -r) without warnings on GCC 15, Meson 1.10 and CMake 4.
+// mkxp-z/ builds (tools/apk.sh -m or -r) without warnings on GCC 15, Meson 1.12, CMake 4.5 and Ruby 4.0.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -33,6 +33,11 @@ test('mkxp-z build files keep the fixes for Meson\'s and CMake\'s warnings', () 
   assert.ok(fs.existsSync(path.join(__dirname, '../mkxp-z/src/executable.cpp')));
   // Meson counts a feature in ?: as needed by every version; in an if block it does not.
   assert.doesNotMatch(read('subprojects/common/meson.build'), /\? find_program\('\w+'\)\.cmd_array\(\)/);
-  // SDL_sound's CMakeLists leaves CMP0156 unset.
-  assert.match(read('src/meson.build'), /'CMAKE_POLICY_DEFAULT_CMP0156': 'OLD'/);
+  // SDL_sound's CMakeLists leaves CMP0156 and CMP0179 unset, and CMake 4.5 deprecates setting them to OLD.
+  assert.match(read('src/meson.build'), /'CMAKE_POLICY_DEFAULT_CMP0156': 'NEW',\n    'CMAKE_POLICY_DEFAULT_CMP0179': 'NEW'/);
+});
+
+test('SDL and Ruby headers do not redefine SIZEOF_VOIDP, in either order (Ruby 4.0, sdl2-compat)', () => {
+  const util = read('binding/binding-util.h');
+  assert.match(util, /#include <SDL_stdinc\.h>\n#undef SIZEOF_VOIDP\n#include <ruby\.h>/);
 });
