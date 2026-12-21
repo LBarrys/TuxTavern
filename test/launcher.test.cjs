@@ -148,7 +148,7 @@ esac
   script(`${bin}/meson`, `echo "meson $* pwd=$PWD" >>"$MK_LOG"
 case $1 in
 setup) for a; do case $a in --prefix) next=1 ;; *) [ -z "\${next:-}" ] || { echo "$a" >"$MK_LOG.stage"; next=; } ;; esac; done; mkdir -p build ;;
-install) st=$(cat "$MK_LOG.stage"); mkdir -p "$st/scripts/preload"; : >"$st/scripts/preload/win32_wrap.rb"; : >"$st/mkxp-z.x86_64" ;;
+install) st=$DESTDIR$(cat "$MK_LOG.stage"); mkdir -p "$st/scripts/preload"; : >"$st/scripts/preload/win32_wrap.rb"; : >"$st/mkxp-z.x86_64" ;;
 esac
 `);
   script(`${bin}/git`, 'echo 1234567\n');
@@ -198,6 +198,10 @@ esac
   ok('and installs it as lib/mkxp-z, leaving the checkout alone',
     exists(`${home}/lib/tuxtavern/lib/mkxp-z/mkxp-z.x86_64`) && !exists(`${root}/mkxp-z/build`));
   check("recording the upstream commit and TuxTavern's, for --info", read(`${home}/lib/tuxtavern/lib/mkxp-z/VERSION`), 'f02d586 (TuxTavern 1234567)');
+  // apk.sh: DESTDIR reaches every command make runs, and Meson's install obeys it.
+  out = mk(['install', 'MKXPZ=ruby', 'PREFIX=/usr', `DESTDIR=${fx}/pkg`]);
+  ok(`with DESTDIR, mkxp-z still installs into its stage, and so into the package:\n${out}`,
+    exists(`${fx}/pkg/usr/lib/tuxtavern/lib/mkxp-z/mkxp-z.x86_64`));
   out = mk(['mkxp-z', 'MKXPZ=bundled']);
   check('MKXPZ=bundled builds its own libraries, reconfiguring with every option', out, '--reconfigure -Ddefault_system=disabled -Druby_system=auto -Dmri_version=3.1 build');
   check('reusing the earlier build', out, 'meson compile -C build');

@@ -27,7 +27,8 @@ pmjs:
 	cmake --build "$(BUILD)/pmjs" --target pmjs_native
 
 # Meson downloads subprojects into the source tree, so mkxp-z builds on a copy (cp -p keeps the
-# times, so a rebuild only compiles what changed). Every option is given (bundled: Meson's defaults),
+# times, so a rebuild only compiles what changed). The stage is never under DESTDIR, which
+# make install DESTDIR=... (apk.sh) passes on to Meson's install. Every option is given (bundled: Meson's defaults),
 # as a reconfigured build keeps earlier ones. The stage is what install copies to lib/mkxp-z.
 mkxp-z:
 	@set -e; src=$$(pwd -P); mri=; \
@@ -44,7 +45,7 @@ mkxp-z:
 	if [ -d build ]; then set -- --reconfigure "$$@"; fi; \
 	meson setup --prefix "$$stage" --buildtype release -Dstrip=true -Db_lto=true -Dangle=disabled "$$@" build; \
 	meson compile -C build; \
-	rm -rf "$$stage"; meson install -C build --no-rebuild --tags mkxp-z >/dev/null; \
+	rm -rf "$$stage"; DESTDIR= meson install -C build --no-rebuild --tags mkxp-z >/dev/null; \
 	ls "$$stage"/mkxp-z.* >/dev/null 2>&1 || { echo "the build finished but installed no mkxp-z executable" >&2; exit 1; }; \
 	upstream=$$(sed -n 's/^\([0-9a-f]\{7\}\)[0-9a-f]*$$/\1/p' git-hash | tail -n 1); \
 	printf '%s (TuxTavern %s)%s\n' "$${upstream:-unknown}" "$$(git -C "$$src" log -1 --format=%h 2>/dev/null || echo unknown)" \
