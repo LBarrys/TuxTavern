@@ -846,6 +846,30 @@ test('supervisor reloads into fresh processes, rechecks scripts and preserves sa
   assert.ok(addon);
 });
 
+test('without a supervisor, a reload replaces the session process with a fresh one (TuxTavern)',
+  { skip: typeof process.execve !== 'function' && 'needs process.execve (Node 22.15 or newer)' }, () => {
+  const options = fixture(`
+    if(globalThis.sessionMarker) throw Error('globals survived reload');
+    globalThis.sessionMarker=true;
+    const launch = Number(NativeHost.storage.readText('counter') || 0) + 1;
+    NativeHost.storage.writeText('counter', String(launch));
+    NativeHost.storage.writeText('pid' + launch, String(process.pid));
+    let ticked=false;
+    globalThis.__pmjsTick=()=>{if(ticked)return;ticked=true;
+      if(launch < 2) NativeHost.runtime.reload(); else NativeHost.runtime.quit();};
+    globalThis.__pmjsRender=()=>{};
+  `);
+  fs.writeFileSync(options.addon, `let alive=true; const value=(${native.toString()})([]); value.pollEvents=()=>alive; value.runtime.quit=()=>{alive=false;}; module.exports=value;`);
+  options.assetPreparation = 'off';
+  const result = childProcess.spawnSync(process.execPath, [path.join(__dirname, '../runner/session.cjs'), JSON.stringify(options)],
+    { encoding: 'utf8', timeout: 30000 });
+  assert.equal(result.status, 0, result.stderr);
+  const read = name => fs.readFileSync(path.join(options.saveRoot, name), 'utf8');
+  assert.equal(read('counter'), '2');
+  assert.equal(read('pid1'), String(result.pid), 'the first session is the process started');
+  assert.equal(read('pid2'), String(result.pid), 'and the reloaded one replaced it');
+});
+
 test('supervisor propagates session failure without restarting', async () => {
   const { runSupervised } = require('../runner/supervisor.cjs');
   const options = fixture('throw Error("session crash");');

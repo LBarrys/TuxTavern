@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { preparationInputs } from './game-inspect.mjs';
 
 const root = path.resolve(process.argv[2]);
@@ -96,10 +97,17 @@ async function main() {
     throw new Error('prepared runtime or configuration changed; run pmjs prepare again');
   }
   const saveRoot = options['--save-root'] || path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'pmjs', id, 'saves');
-  const { runSupervised } = await import('../runner/supervisor.cjs');
+  const session = { addon: path.join(root, 'lib/pmjs_native.node'), gameRoot: game,
+    bootstrap: path.join(state, record.bootstrap), saveRoot, config: record.config || undefined, guestArguments };
   console.log(`[pmjs] build=${info.source.commit} package=${record.packageSha256}`);
-  const result = await runSupervised({ addon: path.join(root, 'lib/pmjs_native.node'), gameRoot: game,
-    bootstrap: path.join(state, record.bootstrap), saveRoot, config: record.config || undefined, guestArguments });
+  // Where Node can replace a process (22.15 and 23.11 on), the session takes this one over, so no
+  // Node process waits beside the game (TuxTavern); older Node keeps the supervisor.
+  if (typeof process.execve === 'function') {
+    process.execve(process.execPath, [process.execPath, ...process.execArgv,
+      fileURLToPath(new URL('../runner/session.cjs', import.meta.url)), JSON.stringify(session)], process.env);
+  }
+  const { runSupervised } = await import('../runner/supervisor.cjs');
+  const result = await runSupervised(session);
   if (result.signal) process.kill(process.pid, result.signal);
   else process.exitCode = result.code;
 }
