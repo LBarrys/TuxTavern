@@ -2,7 +2,7 @@
 
 // tools/apk.sh builds the checkout into BusyLinux's local repository and installs it. It runs
 // here in a private mount namespace, over empty /etc/apk, /root, /var/lib and /var/tmp, with
-// apk, cmake and openssl stand-ins that record what they were asked.
+// apk, cmake and openssl stand-ins that record what they were asked (make is the real one).
 const assert = require('node:assert/strict');
 const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -11,9 +11,15 @@ const path = require('node:path');
 const test = require('node:test');
 
 const script = path.join(__dirname, '../tools/apk.sh');
-const install = path.join(__dirname, '../tools/install.sh');
-// The build packages apk.sh installs: install.sh's list for apk, by these flags.
-const packages = (...flags) => ` ${execFileSync('sh', [install, ...flags, '--packages', 'apk'], { encoding: 'utf8' }).replace(/\s+/g, ' ')} `;
+// The build packages apk.sh installs for these flags: its own lines that choose them, run alone.
+const packages = (...flags) => {
+  const text = fs.readFileSync(script, 'utf8');
+  const lines = text.slice(text.indexOf('pc() {'), text.indexOf('makedepends="$makedepends openssl"'));
+  const mkxpz = flags.includes('-M') ? 'bundled' : flags.includes('-r') ? 'ruby' : flags.includes('-m') ? 'system' : '';
+  const ruby = flags.includes('-r') ? 1 : '';
+  return ` ${execFileSync('sh', ['-c', `mkxpz=${mkxpz} ruby=${ruby}\n${lines}\necho "$makedepends"`], { encoding: 'utf8' })
+    .replace(/\s+/g, ' ')} `;
+};
 // Alpine only: /etc/apk is a mount point here, and creating it elsewhere would touch the host.
 const usable = process.getuid?.() === 0 && fs.existsSync('/etc/apk') &&
   spawnSync('unshare', ['-m', 'true']).status === 0;
@@ -35,7 +41,7 @@ mkpkg) while [ $# -gt 0 ]; do
   done ;;
 esac`,
   cmake: `echo "cmake $*" >> "$LOG"
-[ "$1" != --install ] || { mkdir -p "$4/bin"; echo '{}' > "$4/build-info.json"; }`,
+[ "$1" != --install ] || { mkdir -p "$DESTDIR$4/bin"; echo '{}' > "$DESTDIR$4/build-info.json"; }`,
   openssl: `echo "openssl $1" >> "$LOG"
 while [ $# -gt 1 ]; do [ "$1" != -out ] || echo key > "$2"; shift; done`
 };
@@ -57,15 +63,14 @@ function run(root, installed, pinned = false, status = 0) {
 }
 
 test('apk.sh asks for SDL2 build files by what they provide, so sdl2-compat systems can build', () => {
-  assert.match(fs.readFileSync(script, 'utf8'), /makedepends="\$\(sh "\$src\/tools\/install\.sh" \$flags --packages apk\) openssl"/);
-  assert.match(packages(), / pc:sdl2 /);
+  assert.match(packages(), / build-base cmake samurai pkgconf git nodejs-dev linux-headers mesa-dev pc:sdl2 /);
   assert.doesNotMatch(packages(), /\bsdl2-dev\b/);
 });
 
-test('apk.sh builds and stages through install.sh, with the same flags', () => {
+test('apk.sh builds and stages through the Makefile, outside the checkout', () => {
   const text = fs.readFileSync(script, 'utf8');
-  assert.match(text, /PREFIX=\/usr XDG_CACHE_HOME=\$WORK sh "\$src\/tools\/install\.sh" \$flags --destdir "\$WORK\/pkg"/);
-  assert.doesNotMatch(text, /cmake /, 'the build is install.sh\'s alone');
+  assert.match(text, /make -C "\$src" install MKXPZ="\$mkxpz" PREFIX=\/usr DESTDIR="\$WORK\/pkg" BUILD="\$WORK\/build"/);
+  assert.doesNotMatch(text, /cmake (-S|--build|--install)|meson (setup|compile|install)/, 'the build is the Makefile\'s alone');
 });
 
 test('apk.sh packages the checkout and installs it from the local repository', { skip: !usable && 'needs Alpine, root and unshare' }, () => {
@@ -109,7 +114,8 @@ test('apk.sh -m builds mkxp-z with Alpine libraries and depends on what it links
   for (const pkg of ['meson', 'ruby', 'bison', 'pc:SDL2_image', 'pc:SDL2_ttf', 'pc:openal', 'pc:physfs', 'pc:fluidsynth'])
     assert.ok(packages('-m').includes(` ${pkg} `), pkg);
   assert.match(packages('-M'), / pc:wayland-client /);
-  assert.match(text, /\[ "\$mkxpz" != bundled \] \|\| flags=-M/);
+  assert.doesNotMatch(packages(), / meson /, 'nor without -m');
+  assert.match(text, /-M \| --mkxp-z-bundled\) mkxpz=bundled ;;/);
   assert.match(text, /for exe in "\$WORK\/pkg\/usr\/lib\/tuxtavern\/lib\/mkxp-z"\/mkxp-z\.\*/);
   assert.match(text, /depends="\$depends \$\(ldd "\$exe"/);
   const usage = spawnSync('sh', [script, '--bogus'], { encoding: 'utf8' });
@@ -118,8 +124,8 @@ test('apk.sh -m builds mkxp-z with Alpine libraries and depends on what it links
 });
 
 test('apk.sh -r builds mkxp-z with Alpine\'s Ruby, and only with Alpine\'s libraries', () => {
-  assert.match(packages('-r'), / ruby-dev /);
-  assert.match(fs.readFileSync(script, 'utf8'), /flags=\$\{ruby:\+-r\}/);
+  assert.match(packages('-r'), / pc:SDL2_image .* ruby-dev /);
+  assert.match(fs.readFileSync(script, 'utf8'), /\[ -z "\$ruby" \] \|\| mkxpz=ruby/);
   const bundled = spawnSync('sh', [script, '-M', '-r'], { encoding: 'utf8' });
   assert.equal(bundled.status, 1);
   assert.match(bundled.stderr, /-r builds mkxp-z with Alpine's libraries, so not with -M/);

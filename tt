@@ -19,13 +19,13 @@ pkg_cmd() {
 	printf 'install %s' "$1"
 }
 # How to install TuxTavern's MV/MZ runtime from a checkout.
-pmjs_hint() { if have apk; then printf 'doas sh tools/apk.sh'; else printf 'sh tools/install.sh'; fi; }
-# And mkxp-z, built by the same scripts.
-mkxpz_hint() { printf '%s -m' "$(pmjs_hint)"; }
+pmjs_hint() { if have apk; then printf 'doas sh tools/apk.sh'; else printf 'make && doas make install'; fi; }
+# And mkxp-z, built the same way.
+mkxpz_hint() { if have apk; then printf 'doas sh tools/apk.sh -m'; else printf 'make MKXPZ=system && doas make install'; fi; }
 # An install keeps pmjs beside this script (in a checkout, pmjs/ is its source).
 pmjs=$here/pmjs
 { [ -f "$pmjs" ] && [ -x "$pmjs" ]; } || pmjs=$(command -v pmjs 2>/dev/null || true)
-# And mkxp-z in lib/mkxp-z (install.sh -m).
+# And mkxp-z in lib/mkxp-z (make MKXPZ=...).
 mkxpz=
 for f in "$here"/../lib/mkxp-z/mkxp-z.*; do [ -f "$f" ] && [ -x "$f" ] && mkxpz=$(cd "${f%/*}" && pwd -P)/${f##*/}; done
 ci_glob() { printf '%s\n' "$1" | awk '{ for (i = 1; i <= length($0); i++) { c = substr($0, i, 1); u = toupper(c); l = tolower(c); printf "%s", (u != l ? "[" l u "]" : c) } }'; }
@@ -199,7 +199,7 @@ info)
 	nwjs-zip) echo "packed:  $(find_ci package.nw), unpacked on first run to $unpacked" ;;
 	rgss)
 		if [ -n "$mkxpz" ]; then
-			# tools/install.sh records the mkxp-z it built beside the preload scripts.
+			# The Makefile records the mkxp-z it built beside the preload scripts.
 			built=$(cat "$(mkxp_preload_dir || echo /nonexistent)/../../VERSION" 2>/dev/null || true)
 			echo "runtime: $mkxpz${built:+ ($built)}"
 		else echo "runtime: mkxp-z not installed ($(mkxpz_hint) in a TuxTavern checkout)"
@@ -372,7 +372,7 @@ rgss)
 	done
 	stdlib=''
 	[ -z "$pre" ] || [ ! -d "$pre/../../stdlib" ] || stdlib=$(json "$(cd "$pre/../../stdlib" && pwd -P)")
-	# Built with the system's Ruby (tools/install.sh -r): its library folders.
+	# Built with the system's Ruby (make MKXPZ=ruby): its library folders.
 	if [ -z "$stdlib" ] && [ -n "$pre" ] && [ -f "$pre/../../loadpath" ]; then
 		while read -r dir; do [ -z "$dir" ] || stdlib="$stdlib${stdlib:+, }$(json "$dir")"; done <"$pre/../../loadpath"
 	fi

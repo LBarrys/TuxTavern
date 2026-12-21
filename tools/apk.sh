@@ -21,8 +21,8 @@ if [ -n "$ruby" ]; then
 fi
 [ "$(id -u)" = 0 ] || die "run this as root"
 src=$(cd "$(dirname "$0")/.." && pwd -P)
-# The build itself, and the packages it needs, are install.sh's.
-flags=${ruby:+-r}; [ "$mkxpz" != system ] || flags=${flags:--m}; [ "$mkxpz" != bundled ] || flags=-M
+# The build itself is the Makefile's.
+[ -z "$ruby" ] || mkxpz=ruby
 arch=$(apk --print-arch)
 REPO=/var/lib/busylinux/repo/$arch KEY=/root/keys/local.rsa WORK=/var/tmp/tuxtavern-apk
 
@@ -30,10 +30,20 @@ REPO=/var/lib/busylinux/repo/$arch KEY=/root/keys/local.rsa WORK=/var/tmp/tuxtav
 depends="nodejs so:libSDL2-2.0.so.0 so:libEGL.so.1 so:libGLESv2.so.2 so:libpng16.so.16"
 depends="$depends so:libwebp.so.7 so:libjpeg.so.8 so:libfreetype.so.6 so:libharfbuzz.so.0 so:liblz4.so.1"
 depends="$depends ffmpeg-libavformat ffmpeg-libavcodec ffmpeg-libavutil ffmpeg-libswresample ffmpeg-libswscale"
-# install.sh names SDL2 by what it provides (pc:sdl2): newer Alpine replaces sdl2 with sdl2-compat,
-# and sdl2-dev would conflict with it. openssl signs the package.
-# shellcheck disable=SC2086
-makedepends="$(sh "$src/tools/install.sh" $flags --packages apk) openssl"
+# Libraries by what they provide (pc:sdl2): newer Alpine replaces sdl2 with sdl2-compat, and sdl2-dev
+# would conflict with it. mkxp-z also needs Meson and what its own Ruby 3.1 builds with; with Alpine's
+# libraries, their development files; with its own, the Wayland ones its SDL needs. openssl signs.
+pc() { for m; do printf 'pc:%s ' "$m"; done; }
+makedepends="build-base cmake samurai pkgconf git nodejs-dev linux-headers mesa-dev $(pc sdl2 egl glesv2 libpng \
+	libwebp zlib libjpeg freetype2 harfbuzz liblz4 libavformat libavcodec libavutil libswresample libswscale)"
+case $mkxpz in
+system | ruby) makedepends="$makedepends meson python3 bison ruby perl bash $(pc SDL2_image SDL2_ttf openal physfs ogg \
+	vorbis theora fluidsynth pixman-1 openssl yaml-0.1 libffi uchardet)" ;;
+bundled) makedepends="$makedepends meson python3 bison ruby perl bash $(pc wayland-client wayland-egl wayland-cursor \
+	wayland-protocols xkbcommon)" ;;
+esac
+[ -z "$ruby" ] || makedepends="$makedepends ruby-dev"
+makedepends="$makedepends openssl"
 
 # The checkout belongs to a user; without this git refuses it, and build-info.json
 # would not record the commit.
@@ -63,8 +73,7 @@ grep -q " ${REPO%/*}\$" /etc/apk/repositories || echo "v3 @busylinux ${REPO%/*}"
 
 rm -rf "$WORK"
 mkdir -p "$REPO"
-# shellcheck disable=SC2086
-PREFIX=/usr XDG_CACHE_HOME=$WORK sh "$src/tools/install.sh" $flags --destdir "$WORK/pkg"
+make -C "$src" install MKXPZ="$mkxpz" PREFIX=/usr DESTDIR="$WORK/pkg" BUILD="$WORK/build"
 if [ -n "$mkxpz" ]; then
 	# What mkxp-z links to from Alpine becomes part of the package's dependencies.
 	for exe in "$WORK/pkg/usr/lib/tuxtavern/lib/mkxp-z"/mkxp-z.*; do :; done

@@ -11,7 +11,7 @@ started `tt` from.
 | "needs node" | Install Node.js 18 or newer (MV/MZ, and packed `.exe` games) |
 | A plugin or script stops it, e.g. one that builds an HTML page | `TUXTAVERN_SKIP=PluginName tt GAME` leaves it out. Name several with commas |
 | XP/VX/VX Ace: one of TuxTavern's shims breaks it | `TUXTAVERN_RGSS_SKIP=name tt GAME` (names from `lib/rgss/`, without `.rb`) |
-| XP/VX/VX Ace isn't detected | TuxTavern was installed without `-m`: reinstall with `sh tools/install.sh -m` |
+| XP/VX/VX Ace isn't detected | TuxTavern was installed without mkxp-z: `make MKXPZ=system && doas make install`, or `doas sh tools/apk.sh -m` |
 | Nothing opens | TuxTavern needs a Wayland session; it has no X11 support |
 | An app launcher entry broke after updating | The command is now `tt`: run `tt --desktop GAME` again |
 

@@ -87,121 +87,94 @@ for f in /bin/* /usr/bin/*; do
 done
 for m in apk apt-get pacman dnf; do d=${m%-get}; printf '#!/bin/sh\nexit 1\n' >"$fx/pm/$d/$m"; chmod +x "$fx/pm/$d/$m"; done
 
-echo "== install.sh"
-# Stand-ins for the build tools; pkg-config lacks the modules named in $PC_MISSING.
-mkdir -p "$fx/is/bin" "$fx/is/include/node" && : >"$fx/is/include/node/node_api.h"
-for t in c++ git node ninja; do printf '#!/bin/sh\n' >"$fx/is/bin/$t"; done
-# shellcheck disable=SC2016
-printf '#!/bin/sh\n[ "$1" != --list-all ] || { case " $PC_MISSING " in *" ruby "*) ;; *) echo "ruby-3.4 Ruby - x" ;; esac; exit; }\ncase " $PC_MISSING " in *" $2 "*) exit 1 ;; esac\n' >"$fx/is/bin/pkg-config"
-cat >"$fx/is/bin/cmake" <<'EOF'
+echo "== Makefile"
+# Real make, with stand-ins for the build tools: cmake and meson log what they are asked (meson
+# installs an executable into its --prefix), and cmake --install notes whether the launcher's files
+# were already there, as build-info.json must list them.
+mkdir -p "$fx/mk/bin" "$fx/mk/noninja"
+cat >"$fx/mk/bin/cmake" <<'EOF'
 #!/bin/sh
-echo "cmake $*" >>"$IS_LOG"
-[ "$1" != --install ] || { mkdir -p "$4/bin"; : >"$4/bin/tt"; }
+echo "cmake $*" >>"$MK_LOG"
+case $1 in
+--install) d=$DESTDIR$4; echo "  DESTDIR=$DESTDIR launcher-first=$([ -x "$d/bin/tt" ] && [ -f "$d/share/tuxtavern/editor.js" ] && echo yes)" >>"$MK_LOG"
+	mkdir -p "$d/lib" && : >"$d/build-info.json" ;;
+-S) mkdir -p "$4" && : >"$4/CMakeCache.txt" ;;
+esac
 EOF
-chmod +x "$fx/is/bin/"*
-is() {
-	p=$1; shift; : >"$fx/is/log"
-	out=$(IS_LOG="$fx/is/log" HOME="$fx/is/home" XDG_CACHE_HOME="$fx/is/cache" PATH="$p:$fx/is/bin:$fx/minbin" sh tools/install.sh "$@" 2>&1; cat "$fx/is/log")
-}
-PC_MISSING='libwebp sdl2' is "$fx/pm/apt" -u
-check 'install.sh names what is missing' 'missing: sdl2 libwebp. Install the build packages first, as root:'
-check 'with the command for apt' 'apt-get install build-essential cmake ninja-build pkg-config git nodejs libnode-dev libsdl2-dev'
-PC_MISSING=sdl2 is "$fx/pm/dnf" -u; check 'and for dnf, by pkg-config module' "dnf install gcc-c++ cmake ninja-build pkgconf git nodejs nodejs-devel 'pkgconfig(sdl2)'"
-PC_MISSING=sdl2 is "$fx/pm/apk" -u; check 'and for apk' 'apk add build-base cmake samurai pkgconf git nodejs-dev linux-headers mesa-dev pc:sdl2'
-PC_MISSING=sdl2 is "$fx/pm/pacman" -u; check 'and for pacman' 'pacman -S --needed base-devel cmake ninja pkgconf git nodejs sdl2'
-PC_MISSING=sdl2 is "$fx/pm/none" -u; check 'or what to install without a known package manager' 'Install a C++ compiler, CMake, Ninja, pkg-config, git, Node.js with its'
-mkdir -p "$fx/is/home/.local/bin"
-printf '#!/bin/sh\nexec "%s/bin/tuxtavern" "$@"\n' "$fx/is/home/.local/lib/tuxtavern" >"$fx/is/home/.local/bin/tuxtavern"
-PC_MISSING='' is "$fx/pm/none" -u -- -DEXAMPLE=1
-check 'with everything there it builds the native add-on' 'cmake --build'
-check 'passing options after -- to CMake' '-DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DEXAMPLE=1'
-check 'and -u installs into ~/.local' "--prefix $fx/is/home/.local/lib/tuxtavern"
-out=$(cat "$fx/is/home/.local/bin/tt" 2>&1)
-check 'with a wrapper, as bin/tt finds its files from its own path' "exec \"$fx/is/home/.local/lib/tuxtavern/bin/tt\" \"\$@\""
-[ ! -e "$fx/is/home/.local/bin/tuxtavern" ] && pass=$((pass + 1)) && echo "  ok and removes the wrapper of the old tuxtavern command" || { fail=$((fail + 1)); echo "FAIL the old tuxtavern wrapper was left"; }
-printf 'someone else'"'"'s\n' >"$fx/is/home/.local/bin/tuxtavern"; PC_MISSING='' is "$fx/pm/none" -u
-[ -e "$fx/is/home/.local/bin/tuxtavern" ] && pass=$((pass + 1)) && echo "  ok but not another program by that name" || { fail=$((fail + 1)); echo "FAIL another tuxtavern was removed"; }
-rm -f "$fx/is/home/.local/bin/tuxtavern"
-case $(ls "$fx/is/cache") in *tuxtavern-build*) fail=$((fail + 1)); echo "FAIL the build folder was left behind" ;; *) pass=$((pass + 1)); echo "  ok and removes its build folder" ;; esac
-PC_MISSING='' is "$fx/pm/none" --bogus; check 'an unknown option is refused' 'usage: tools/install.sh [-u | --user] [-m | --mkxp-z | -M | --mkxp-z-bundled] [-r | --system-ruby] [--destdir DIR | --packages MANAGER] [-- CMAKE_OPTIONS...]'
-export PREFIX=/usr; PC_MISSING='' is "$fx/pm/none" --destdir "$fx/dest"; unset PREFIX
-check '--destdir stages the install under DIR, for a package (apk.sh)' "--prefix $fx/dest/usr/lib/tuxtavern"
-check 'saying so' "Staged in $fx/dest/usr."
-out=$(cat "$fx/dest/usr/bin/tt" 2>&1); check 'its wrapper names where the package installs' 'exec "/usr/lib/tuxtavern/bin/tt" "$@"'
-PC_MISSING='' is "$fx/pm/none" -r --packages apk
-check '--packages names the build packages, as apk.sh installs them' 'build-base cmake samurai pkgconf git nodejs-dev linux-headers mesa-dev pc:sdl2'
-check 'with what mkxp-z needs' 'pc:SDL2_image'; check 'and Ruby for -r' 'ruby-dev'
-case $out in *"cmake --build"*) fail=$((fail + 1)); echo "FAIL --packages built something" ;; *) pass=$((pass + 1)); echo "  ok without building" ;; esac
-
-echo "== install.sh --mkxp-z-stage"
-# A stand-in meson that logs what it is asked and installs an executable into its --prefix.
-mkdir -p "$fx/mz/bin"
-cat >"$fx/mz/bin/meson" <<'EOF'
+cat >"$fx/mk/bin/meson" <<'EOF'
 #!/bin/sh
-[ "$1" != --version ] || { echo "${MESON_VERSION:-1.4.0}"; exit; }
-echo "meson $* pwd=$PWD" >>"$MZ_LOG"
-case $1 in setup) for a; do case $a in --prefix) next=1 ;; *) [ -z "${next:-}" ] || { echo "$a" >"$MZ_LOG.stage"; next=; } ;; esac; done ;;
-install) st=$(cat "$MZ_LOG.stage"); mkdir -p "$st/scripts/preload"; : >"$st/scripts/preload/win32_wrap.rb"; : >"$st/mkxp-z.x86_64" ;; esac
+echo "meson $* pwd=$PWD" >>"$MK_LOG"
+case $1 in
+setup) for a; do case $a in --prefix) next=1 ;; *) [ -z "${next:-}" ] || { echo "$a" >"$MK_LOG.stage"; next=; } ;; esac; done; mkdir -p build ;;
+install) st=$(cat "$MK_LOG.stage"); mkdir -p "$st/scripts/preload"; : >"$st/scripts/preload/win32_wrap.rb"; : >"$st/mkxp-z.x86_64" ;;
+esac
 EOF
-chmod +x "$fx/mz/bin/meson"
-mz() { : >"$fx/mz/log"; out=$(MZ_LOG="$fx/mz/log" XDG_CACHE_HOME="$fx/mz/cache" PATH="$fx/mz/bin:$PATH" sh tools/install.sh --mkxp-z-stage "$@" 2>&1; cat "$fx/mz/log"); }
-mz "$fx/mz/stage"
-check '--mkxp-z-stage builds mkxp-z/ with the system libraries by default' '-Ddefault_system=auto -Druby_system=disabled build'
-check 'on a copy, as Meson downloads subprojects into its source tree' "pwd=$fx/mz/cache/mkxp-z-build."
-[ -f "$fx/mz/stage/mkxp-z.x86_64" ] && [ ! -e mkxp-z/build ] && pass=$((pass + 1)) && echo "  ok into STAGE, leaving the checkout alone" || { fail=$((fail + 1)); echo "FAIL the stage or checkout is wrong"; }
-out=$(cat "$fx/mz/stage/VERSION"); check 'recording the upstream commit and TuxTavern'"'"'s, for --info' 'f02d586 (TuxTavern '
-case $(ls "$fx/mz/cache") in *mkxp-z-build*) fail=$((fail + 1)); echo "FAIL the build folder was left behind" ;; *) pass=$((pass + 1)); echo "  ok and removes its build folder" ;; esac
-mz "$fx/mz/stage" --bundled
-case $out in *default_system*) fail=$((fail + 1)); echo "FAIL --bundled still used the system libraries" ;; *) pass=$((pass + 1)); echo "  ok --bundled builds mkxp-z's own libraries" ;; esac
-MESON_VERSION=1.3.2 mz "$fx/mz/stage"
-check 'an older Meson than mkxp-z asks for is named, with how to get a newer one' 'mkxp-z needs Meson 1.4.0 or newer, and this system has 1.3.2'
-MESON_VERSION=1.10.1 mz "$fx/mz/stage"; check 'versions compare by number, not as text' 'meson setup --prefix'
-mz "$fx/mz/stage" --bogus; check 'an unknown option is refused' 'usage: tools/install.sh --mkxp-z-stage STAGE [--bundled | --system-ruby]'
-# A stand-in pkg-config with the development files of Ruby 3.4 and 3.10 (as Alpine's ruby-dev has).
-mkdir -p "$fx/mz/ruby"
-cat >"$fx/mz/ruby/pkg-config" <<'EOF'
+printf '#!/bin/sh\necho 1234567\n' >"$fx/mk/bin/git"
+# Ruby 3.4 and 3.10 development files, as Alpine's ruby-dev has, unless NO_RUBY is set.
+cat >"$fx/mk/bin/pkg-config" <<'EOF'
 #!/bin/sh
+[ -z "${NO_RUBY:-}" ] || exit 0
 case $1 in
 --list-all) printf 'sdl2 SDL2 - x\nruby-3.4 Ruby - x\nruby-3.10 Ruby - x\n' ;;
 --variable=rubylibdir) echo "/usr/lib/ruby/${2#ruby-}.0" ;;
 --variable=rubyarchdir) echo "/usr/lib/ruby/${2#ruby-}.0/x86_64-linux-musl" ;;
 esac
 EOF
-chmod +x "$fx/mz/ruby/pkg-config"
-PATH="$fx/mz/ruby:$PATH" mz "$fx/mz/stage" --system-ruby
-check '--system-ruby links the newest Ruby with development files' '-Ddefault_system=auto -Druby_system=enabled -Dmri_version=3.10 build'
-out=$(cat "$fx/mz/stage/loadpath"); check 'and names its library and extensions for the launcher' "/usr/lib/ruby/3.10.0
-/usr/lib/ruby/3.10.0/x86_64-linux-musl"
-out=$(cat "$fx/mz/stage/VERSION"); check 'and --info says so' ', system Ruby 3.10'
-printf '#!/bin/sh\n' >"$fx/mz/ruby/pkg-config"
-PATH="$fx/mz/ruby:$PATH" mz "$fx/mz/stage" --system-ruby; check 'without them it says what to install' "--system-ruby needs Ruby's development files"
+printf '#!/bin/sh\n' >"$fx/mk/bin/ninja"
+chmod +x "$fx/mk/bin/"*
+for t in cmake meson git pkg-config; do ln -s "$fx/mk/bin/$t" "$fx/mk/noninja/$t"; done
+gmake=$(command -v make || true)
+mk() {
+	: >"$fx/mk/log"
+	out=$(MK_LOG="$fx/mk/log" PATH="${MK_PATH:-$fx/mk/bin}:$fx/minbin" "$gmake" BUILD="$fx/mk/build" "$@" 2>&1; cat "$fx/mk/log")
+}
+if [ -z "$gmake" ]; then echo "  skip: no make"; else
+home=$fx/mk/home/.local
+mkdir -p "$home/bin"
+printf '#!/bin/sh\nexec "%s/bin/tuxtavern" "$@"\n' "$home/lib/tuxtavern" >"$home/bin/tuxtavern"
+mk install PREFIX="$home" CMAKE_FLAGS=-DEXAMPLE=1
+check 'make builds PMJS from pmjs/ with CMake, in BUILD' "cmake -S pmjs -B $fx/mk/build/pmjs -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DEXAMPLE=1"
+check 'the native add-on' "cmake --build $fx/mk/build/pmjs --target pmjs_native"
+check 'and install puts it in PREFIX/lib/tuxtavern' "cmake --install $fx/mk/build/pmjs --prefix $home/lib/tuxtavern"
+check 'after the launcher and its library, so build-info.json lists them' 'launcher-first=yes'
+out=$(cat "$home/bin/tt" 2>&1)
+check 'with a wrapper, as bin/tt finds its files from its own path' "exec \"$home/lib/tuxtavern/bin/tt\" \"\$@\""
+[ ! -e "$home/bin/tuxtavern" ] && pass=$((pass + 1)) && echo "  ok and removes the wrapper of the old tuxtavern command" || { fail=$((fail + 1)); echo "FAIL the old tuxtavern wrapper was left"; }
+printf 'someone else'"'"'s\n' >"$home/bin/tuxtavern"; mk install PREFIX="$home"
+[ -e "$home/bin/tuxtavern" ] && pass=$((pass + 1)) && echo "  ok but not another program by that name" || { fail=$((fail + 1)); echo "FAIL another tuxtavern was removed"; }
+check 'a configured build is not given a generator again' "cmake -S pmjs -B $fx/mk/build/pmjs -DCMAKE_BUILD_TYPE=Release"
+case $out in *meson*) fail=$((fail + 1)); echo "FAIL mkxp-z was built without MKXPZ" ;; *) pass=$((pass + 1)); echo "  ok without MKXPZ, no mkxp-z" ;; esac
+[ ! -e "$home/lib/tuxtavern/lib/mkxp-z" ] && pass=$((pass + 1)) && echo "  ok nor lib/mkxp-z" || { fail=$((fail + 1)); echo "FAIL lib/mkxp-z installed without MKXPZ"; }
+mk uninstall PREFIX="$home"
+[ ! -e "$home/bin/tt" ] && [ ! -e "$home/lib/tuxtavern" ] && pass=$((pass + 1)) && echo "  ok uninstall removes both" || { fail=$((fail + 1)); echo "FAIL uninstall left files"; }
+rm -rf "$fx/mk/build"
+MK_PATH=$fx/mk/noninja mk pmjs; check 'without Ninja, CMake writes Makefiles' "-G Unix Makefiles"
+mk install PREFIX=/usr DESTDIR="$fx/dest"
+check 'DESTDIR stages the install for a package (apk.sh)' "cmake --install $fx/mk/build/pmjs --prefix /usr/lib/tuxtavern"
+check 'CMake installing under DESTDIR' "DESTDIR=$fx/dest launcher-first=yes"
+out=$(cat "$fx/dest/usr/bin/tt" 2>&1); check 'its wrapper names where the package installs' 'exec "/usr/lib/tuxtavern/bin/tt" "$@"'
 
-echo "== install.sh -m"
-for t in meson python3 bison ruby perl bash; do [ -e "$fx/is/bin/$t" ] || printf '#!/bin/sh\n' >"$fx/is/bin/$t"; done
-cp "$fx/mz/bin/meson" "$fx/is/bin/meson"
-chmod +x "$fx/is/bin/"*
-im() { : >"$fx/mz/log"; IS_MZ=1 MZ_LOG="$fx/mz/log" is "$@"; out="$out
-$(cat "$fx/mz/log")"; }
-PC_MISSING='SDL2_ttf' im "$fx/pm/apt" -u -m
-check 'install.sh -m also checks what mkxp-z needs' 'missing: SDL2_ttf.'
-check 'and names its packages for apt' 'meson python3 bison ruby perl libsdl2-image-dev libsdl2-ttf-dev'
-PC_MISSING='xkbcommon' im "$fx/pm/apt" -u --mkxp-z-bundled; check 'with -M, the Wayland files its own SDL needs' 'meson python3 bison ruby perl libwayland-dev wayland-protocols libxkbcommon-dev'
-PC_MISSING='SDL2_ttf' im "$fx/pm/apt" -u; check 'but not without -m' '==> building in'
-PC_MISSING='' im "$fx/pm/none" -u -m
-check 'with everything there it builds mkxp-z with the system libraries' '-Ddefault_system=auto -Druby_system=disabled build'
-[ -f "$fx/is/home/.local/lib/tuxtavern/lib/mkxp-z/mkxp-z.x86_64" ] && pass=$((pass + 1)) && echo "  ok and installs it as lib/mkxp-z" || { fail=$((fail + 1)); echo "FAIL mkxp-z was not installed"; }
-PC_MISSING='' im "$fx/pm/none" -u -M
-case $out in *default_system*) fail=$((fail + 1)); echo "FAIL -M used the system libraries" ;; *) pass=$((pass + 1)); echo "  ok -M builds mkxp-z's own libraries" ;; esac
-PC_MISSING='' im "$fx/pm/none" -u
-case $out in *meson*) fail=$((fail + 1)); echo "FAIL mkxp-z was built without -m" ;; *) pass=$((pass + 1)); echo "  ok and without -m, no mkxp-z" ;; esac
-PC_MISSING='ruby' im "$fx/pm/apt" -u -r; check "-r needs Ruby's development files" 'missing: ruby-dev.'
-check 'naming them with the rest for apt' 'libuchardet-dev ruby-dev'
-PC_MISSING='ruby' im "$fx/pm/dnf" -u -r; check 'and for dnf' "'pkgconfig(uchardet)'  ruby-devel"
-PC_MISSING='' im "$fx/pm/none" -u -r; check '-r builds mkxp-z with the system Ruby, without -m' '-Ddefault_system=auto -Druby_system=enabled -Dmri_version=3.4 build'
-PC_MISSING='' im "$fx/pm/none" -u -M -r; check 'but not with mkxp-z'"'"'s own libraries' '-r builds mkxp-z with the system'"'"'s libraries, so not with -M'
+mk install MKXPZ=system PREFIX="$home"
+check 'MKXPZ=system builds mkxp-z/ with Meson and the system libraries' '-Ddefault_system=auto -Druby_system=disabled -Dmri_version=3.1 build'
+check 'on a copy in BUILD, as Meson downloads subprojects into its source tree' "pwd=$fx/mk/build/mkxp-z/src"
+[ -f "$home/lib/tuxtavern/lib/mkxp-z/mkxp-z.x86_64" ] && [ ! -e mkxp-z/build ] && pass=$((pass + 1)) && echo "  ok and installs it as lib/mkxp-z, leaving the checkout alone" || { fail=$((fail + 1)); echo "FAIL mkxp-z was not installed, or the checkout changed"; }
+out=$(cat "$home/lib/tuxtavern/lib/mkxp-z/VERSION"); check 'recording the upstream commit and TuxTavern'"'"'s, for --info' 'f02d586 (TuxTavern 1234567)'
+mk mkxp-z MKXPZ=bundled
+check 'MKXPZ=bundled builds its own libraries, reconfiguring with every option' '--reconfigure -Ddefault_system=disabled -Druby_system=auto -Dmri_version=3.1 build'
+check 'reusing the earlier build' 'meson compile -C build'
+mk mkxp-z MKXPZ=ruby
+check 'MKXPZ=ruby links the newest Ruby with development files' '-Ddefault_system=auto -Druby_system=enabled -Dmri_version=3.10 build'
+out=$(cat "$fx/mk/build/mkxp-z/stage/loadpath"); check 'and names its library and extensions for the launcher' "/usr/lib/ruby/3.10.0
+/usr/lib/ruby/3.10.0/x86_64-linux-musl"
+out=$(cat "$fx/mk/build/mkxp-z/stage/VERSION"); check 'and --info says so' ', system Ruby 3.10'
+NO_RUBY=1 mk mkxp-z MKXPZ=ruby; check 'without them it says what to install' "MKXPZ=ruby needs Ruby's development files"
+mk mkxp-z MKXPZ=bogus; check 'an unknown MKXPZ is refused' 'MKXPZ is system, ruby or bundled, not bogus'
+mk clean
+[ ! -e "$fx/mk/build/pmjs" ] && [ ! -e "$fx/mk/build/mkxp-z" ] && pass=$((pass + 1)) && echo "  ok clean removes both builds" || { fail=$((fail + 1)); echo "FAIL clean left a build"; }
+fi
 
 echo "== launcher and an installed mkxp-z"
-# The layout install.sh -m makes: bin/tt, share/tuxtavern, lib/mkxp-z.
+# The layout make install makes with MKXPZ: bin/tt, share/tuxtavern, lib/mkxp-z.
 mkdir -p "$fx/inst/bin" "$fx/inst/lib/mkxp-z/scripts/preload" "$fx/inst/xp/Data"
 cp tt "$fx/inst/bin/tt"; cp -R lib "$fx/inst/share-lib"; mkdir -p "$fx/inst/share" && mv "$fx/inst/share-lib" "$fx/inst/share/tuxtavern"
 printf '#!/bin/sh\necho "installed mkxp-z driver=$SDL_VIDEODRIVER args=$*"\n' >"$fx/inst/lib/mkxp-z/mkxp-z.x86_64"; chmod +x "$fx/inst/lib/mkxp-z/mkxp-z.x86_64"
@@ -210,7 +183,7 @@ printf '#!/bin/sh\necho "installed mkxp-z driver=$SDL_VIDEODRIVER args=$*"\n' >"
 out=$(PATH="$fx/minbin" sh "$fx/inst/bin/tt" -i "$fx/inst/xp" 2>&1)
 check 'the launcher finds mkxp-z beside its install, before PATH' "runtime: $fx/inst/lib/mkxp-z/mkxp-z.x86_64 (f02d586 (TuxTavern 1234567))"
 out=$(PATH="$fx/minbin" XDG_DATA_HOME="$fx/inst/data" WAYLAND_DISPLAY=wayland-0 sh "$fx/inst/bin/tt" "$fx/inst/xp" 2>&1); check 'and runs it on Wayland' 'installed mkxp-z driver=wayland args='
-out=$(PATH="$fx/pm/apt:$fx/minbin" sh ./tt -i "$fx/inst/xp" 2>&1); check 'without one it says how to get it' 'runtime: mkxp-z not installed (sh tools/install.sh -m in a TuxTavern checkout)'
+out=$(PATH="$fx/pm/apt:$fx/minbin" sh ./tt -i "$fx/inst/xp" 2>&1); check 'without one it says how to get it' 'runtime: mkxp-z not installed (make MKXPZ=system && doas make install in a TuxTavern checkout)'
 mkdir -p "$fx/pathmk" && printf '#!/bin/sh\necho old mkxp-z\n' >"$fx/pathmk/mkxp-z" && chmod +x "$fx/pathmk/mkxp-z"
 out=$(PATH="$fx/pathmk:$fx/pm/apt:$fx/minbin" sh ./tt -i "$fx/inst/xp" 2>&1)
 check 'an mkxp-z on PATH (the old build-mkxp-z.sh) is not used' 'runtime: mkxp-z not installed'
@@ -257,7 +230,7 @@ require('fs').writeFileSync(process.argv[1], evb({ name: '%DEFAULT FOLDER%', chi
   { name: 'www', children: [f('index.html', ''), { name: 'js', children: [f('rpg_core.js', '')] }] }] }))" "$fx/packed/Game.exe"
 	# shellcheck disable=SC2016
 	printf '#!/bin/sh\necho "pmjs $* driver=${SDL_VIDEODRIVER:-} hz=${PMJS_RENDER_HZ:-}"\nfor a; do case $a in *.js) cat "$a" ;; esac; done\n' >"$fx/bin/pmjs" && chmod +x "$fx/bin/pmjs"
-	# XP/VX/VX Ace games need the installed layout install.sh -m makes: bin/tt,
+	# XP/VX/VX Ace games need the installed layout make install makes with MKXPZ: bin/tt,
 	# share/tuxtavern and lib/mkxp-z, here with a stand-in mkxp-z that reads mkxp.json in SRCDIR.
 	tt="$fx/ti/bin/tt"
 	mkdir -p "$fx/ti/bin" "$fx/ti/share" "$fx/ti/lib/mkxp-z/scripts/preload" "$fx/ti/lib/mkxp-z/stdlib" "$fx/data/tuxtavern/rtp/Standard"
@@ -269,7 +242,7 @@ require('fs').writeFileSync(process.argv[1], evb({ name: '%DEFAULT FOLDER%', chi
 
 	out=$(PATH="/usr/bin:/bin" sh ./tt "$fx/mv" 2>&1); check 'without pmjs it says how to get it' 'MV/MZ games need pmjs'
 	out=$(PATH="$fx/pm/apk:$fx/minbin" sh ./tt "$fx/mv" 2>&1); check 'on Alpine it names the apk package script' 'MV/MZ games need pmjs (doas sh tools/apk.sh in a TuxTavern checkout)'
-	out=$(PATH="$fx/pm/apt:$fx/minbin" sh ./tt "$fx/mv" 2>&1); check 'elsewhere the install script' 'MV/MZ games need pmjs (sh tools/install.sh in a TuxTavern checkout)'
+	out=$(PATH="$fx/pm/apt:$fx/minbin" sh ./tt "$fx/mv" 2>&1); check 'elsewhere the Makefile' 'MV/MZ games need pmjs (make && doas make install in a TuxTavern checkout)'
 	out=$(PATH="$fx/pm/apt:$fx/minbin" sh ./tt --edit-save "$fx/pm/file1.rpgsave" 2>&1); check 'and node is named for the package manager there: apt' '--edit-save needs node (apt-get install nodejs)'
 	out=$(PATH="$fx/pm/pacman:$fx/minbin" sh ./tt --edit-save "$fx/pm/file1.rpgsave" 2>&1); check 'pacman' '--edit-save needs node (pacman -S nodejs)'
 	out=$(PATH="$fx/minbin" sh ./tt --edit-save "$fx/pm/file1.rpgsave" 2>&1); check 'or just its name without one' '--edit-save needs node (install nodejs)'
@@ -372,7 +345,7 @@ console.log(phase, vm.runInContext("typeof tuxUser === \"string\" ? tuxUser : \"
 	check 'the cheat menu is on by default' 'cheat=1'
 	echo 'dev 1a2b3c4 2026-10-31' >"$fx/ti/lib/mkxp-z/VERSION"
 	out=$(PATH="$fx/bin:$PATH" sh "$tt" -i "$fx/xp" 2>&1)
-	check '--info shows which mkxp-z install.sh built' "runtime: $fx/ti/lib/mkxp-z/mkxp-z.x86_64 (dev 1a2b3c4 2026-10-31)"
+	check '--info shows which mkxp-z make built' "runtime: $fx/ti/lib/mkxp-z/mkxp-z.x86_64 (dev 1a2b3c4 2026-10-31)"
 	out=$(PATH="$fx/bin:$PATH" XDG_DATA_HOME="$fx/data" sh "$tt" "$fx/xp" 2>&1)
 	check "mkxp-z's Ruby library is passed along" "\"rubyLoadpath\": [\"$fx/ti/lib/mkxp-z/stdlib\"]"
 	mv "$fx/ti/lib/mkxp-z/stdlib" "$fx/ti/stdlib-aside" && printf '/usr/lib/ruby/3.4.0\n/usr/lib/ruby/3.4.0/x86_64-linux\n' >"$fx/ti/lib/mkxp-z/loadpath"
@@ -438,7 +411,7 @@ puts [o.id == o.object_id, nil.id, true.id].join(","), [TRUE, FALSE, NIL].inspec
 	check "ruby32.rb gives a newer Ruby back what games' scripts call (Fixnum, File.exists?)" 'true,true'
 	mkdir -p "$fx/cwdpre/scripts/preload" && cp "$fx/preload/"*.rb "$fx/cwdpre/scripts/preload/"
 	out=$(cd "$fx/cwdpre" && TUXTAVERN_SHIM_DIR="$OLDPWD/lib/rgss" TUXTAVERN_RGSS_SKIP=casefold,cheats,lenient,patches,raw_bitmap,input_poll,ini_wrap,user32_wrap,dl_wrap,textmode,msgbox_echo ruby -e "load '$OLDPWD/lib/rgss/all.rb'; puts defined?(MKXP) ? 'found' : 'none'" 2>&1)
-	check 'without TUXTAVERN_MKXPZ_PRELOAD the shims guess no folder, and say how to fix it' 'install mkxp-z again (sh tools/install.sh -m)'
+	check 'without TUXTAVERN_MKXPZ_PRELOAD the shims guess no folder, and say how to fix it' 'install mkxp-z again (make MKXPZ=system && doas make install)'
 	for t in test/launcher/*-test.rb; do
 		out=$(ruby "$t" 2>&1) || true
 		pass=$((pass + $(printf '%s\n' "$out" | grep -c '^ok '))); fail=$((fail + $(printf '%s\n' "$out" | grep -vc '^ok ')))

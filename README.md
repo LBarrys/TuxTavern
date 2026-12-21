@@ -6,10 +6,10 @@ Runs Windows RPG Maker XP, VX, VX Ace, MV and MZ games on Linux. Wayland only; n
 
 ```sh
 git clone https://github.com/LBarrys/TuxTavern && cd TuxTavern
-sh tools/install.sh -m
+make MKXPZ=system && doas make install
 ```
 
-Alpine: `doas sh tools/apk.sh -m`. Run it again after each `git pull`.
+Alpine: `doas sh tools/apk.sh -m`. Again after each `git pull`. Build packages: [wiki](wiki/Installing.md).
 
 ## Run
 

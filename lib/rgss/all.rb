@@ -63,7 +63,7 @@ RpgmShims.load_one(here, 'cheats') unless ENV['TUXTAVERN_CHEAT'].to_s.empty?
 if mkxpz.nil?
   begin
     $stdout.puts 'tt: mkxp-z\'s win32_wrap.rb was not found; Win32API calls will raise.'
-    $stdout.puts 'tt: install mkxp-z again (sh tools/install.sh -m).'
+    $stdout.puts 'tt: install mkxp-z again (make MKXPZ=system && doas make install).'
     $stdout.flush
   rescue StandardError
     nil

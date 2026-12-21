@@ -1,48 +1,50 @@
 # Developing TuxTavern
 
-Run the commands from the repository root. `pmjs/` and `mkxp-z/` are the engines, laid out as upstream;
-the root holds the launcher, `lib/`, the install scripts and what both share.
+Run the commands from the repository root. `pmjs/` and `mkxp-z/` are the engines, laid out as upstream,
+each with its own build system (CMake, Meson); the root holds the launcher, `lib/`, the `Makefile` that
+drives both, `tools/apk.sh` and what both share.
 
 ## Build
 
-Any distribution: `sh tools/install.sh` (`-u` for `~/.local`, `-m` with mkxp-z; CMake options after
-`--`) builds a release and installs it under `PREFIX/lib/tuxtavern` with a `PREFIX/bin/tt`
-wrapper (`bin/tt` and `bin/pmjs` find their files from their own path, so not a symlink; do not
-strip them: PMJS checks them against `build-info.json`). Missing build packages stop it with the install
-command for apk, apt-get, dnf, zypper or pacman (`--packages MANAGER` prints that list); the tests also
-need Xvfb (`xvfb xauth` on Debian). `--destdir DIR` stages the install under `DIR` for a package.
+Any distribution: `make` builds a release in `BUILD` (`build/`): PMJS with CMake from `pmjs/`, and with
+`MKXPZ=system`, `ruby` or `bundled` mkxp-z with Meson, on a copy of `mkxp-z/` (Meson downloads
+subprojects into its source tree). `make install` installs what was built under
+`PREFIX/lib/tuxtavern`, with a `PREFIX/bin/tt` wrapper (`bin/tt` and `bin/pmjs` find their files from
+their own path, so not a symlink; do not strip them: PMJS checks them against `build-info.json`, which
+its CMake install writes over everything installed before it, so the launcher's files go first).
+`DESTDIR` stages it for a package; `CMAKE_FLAGS` go to CMake. The build packages per distribution are
+in [wiki/Installing.md](wiki/Installing.md); the tests also need Xvfb (`xvfb xauth` on Debian).
 
 Alpine, as a package rebuilt and upgraded after each `git pull`: `doas sh tools/apk.sh` (installs
 `tuxtavern@busylinux`, signed with `/root/keys/local.rsa`, as BusyLinux's `update.sh` does). It installs
-`install.sh --packages apk` for the build, and builds with `install.sh --destdir`.
+its own list of build packages, and builds with `make install DESTDIR=... BUILD=...` outside the checkout.
 
 Node.js 18 (Ubuntu 24.04's) is the oldest tested; the suites run on 18 and 22.
 
 ## Tests
 
-The `dev` preset builds with tests and turns compiler warnings into errors. Native tests need Xvfb.
+`make test` runs everything below. The `dev` preset (`pmjs/CMakePresets.json`, building in `build/dev`)
+builds with tests and turns compiler warnings into errors. Native tests need Xvfb.
 Where GitHub archive downloads are blocked (some proxies), give CMake the Effekseer source itself:
 clone it at the commit in `pmjs/tools/effekseer.lock.json`, apply `pmjs/third_party/effekseer-mz.patch`, and
 configure with `-DFETCHCONTENT_SOURCE_DIR_PMJS_EFFEKSEER=DIR` (or `-DPMJS_EFFEKSEER_ARCHIVE=FILE` for the tarball).
 
 ```sh
-cmake --preset dev
-cmake --build --preset dev --parallel 4
-ctest --preset dev --output-on-failure
+(cd pmjs && cmake --preset dev && cmake --build --preset dev --parallel 4 && ctest --preset dev)
 (cd pmjs && npm ci && npm run lint && npm run licensing && npm test)
 node --test test/*.test.cjs
 sh test/launcher/run.sh
 busybox sh test/launcher/run.sh
 dash test/launcher/run.sh
-shellcheck tt pmjs/tools/pmjs.sh tools/apk.sh tools/install.sh
+shellcheck tt pmjs/tools/pmjs.sh tools/apk.sh
 ```
 
 `mkxp-z/` is mkxp-z's `dev` branch at the commit in `mkxp-z/git-hash`, without `macos/`, `windows/`,
 `tests/` and the CJK font; TuxTavern's changes to it are ordinary commits (Wayland only: see
 `src/meson.build`). Port upstream commits with `git format-patch -1 HASH --stdout | git apply --3way
---directory=mkxp-z`, and move `git-hash` on when catching up. `tools/install.sh --mkxp-z-stage STAGE` builds it on a copy
-(Meson downloads subprojects into its source tree); `install.sh -m` and `apk.sh -m` install that as
-`lib/mkxp-z`, where the launcher looks for it. With `--system-ruby` (`-r`) it links the newest Ruby whose
+--directory=mkxp-z`, and move `git-hash` on when catching up. `make mkxp-z` builds it into
+`BUILD/mkxp-z/stage`, which `make install` and `apk.sh -m` install as `lib/mkxp-z`, where the launcher
+looks for it. With `MKXPZ=ruby` (`apk.sh -r`) it links the newest Ruby whose
 development files are installed and writes that Ruby's library folders to `loadpath` for the launcher;
 `lib/rgss/ruby32.rb` puts back what Ruby 3.2 removed (`Fixnum`, `File.exists?`, `Object#=~`, taint).
 

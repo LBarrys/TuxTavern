@@ -1,0 +1,87 @@
+# Builds and installs TuxTavern: the tt launcher, PMJS (MV/MZ; pmjs/, CMake) and mkxp-z
+# (XP/VX/VX Ace; mkxp-z/, Meson). Each engine builds with its own build system, in BUILD.
+#   make                      PMJS
+#   make MKXPZ=system         and mkxp-z, with the system's libraries and its own Ruby 3.1
+#   make MKXPZ=ruby           ... with the system's libraries and Ruby (lib/rgss/ruby32.rb fills in)
+#   make MKXPZ=bundled        ... with its own copies of every library (slow)
+#   doas make install         into /usr/local: what was built (PREFIX=~/.local needs no root)
+#   make uninstall | test | clean
+# CMAKE_FLAGS go to CMake, e.g. CMAKE_FLAGS=-DFETCHCONTENT_SOURCE_DIR_PMJS_EFFEKSEER=DIR (DEVELOPING.md).
+
+PREFIX = /usr/local
+DESTDIR =
+BUILD = build
+MKXPZ =
+CMAKE_FLAGS =
+
+LIBDIR = $(DESTDIR)$(PREFIX)/lib/tuxtavern
+
+all: pmjs
+	@[ -z "$(MKXPZ)" ] || $(MAKE) mkxp-z
+
+pmjs:
+	@if [ -f "$(BUILD)/pmjs/CMakeCache.txt" ]; then set --; \
+	elif command -v ninja >/dev/null || command -v samu >/dev/null; then set -- -G Ninja; \
+	else set -- -G 'Unix Makefiles'; fi; \
+	cmake -S pmjs -B "$(BUILD)/pmjs" "$$@" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF $(CMAKE_FLAGS)
+	cmake --build "$(BUILD)/pmjs" --target pmjs_native
+
+# Meson downloads subprojects into the source tree, so mkxp-z builds on a copy (cp -p keeps the
+# times, so a rebuild only compiles what changed). Every option is given (bundled: Meson's defaults),
+# as a reconfigured build keeps earlier ones. The stage is what install copies to lib/mkxp-z.
+mkxp-z:
+	@set -e; src=$$(pwd -P); mri=; \
+	case "$(MKXPZ)" in \
+	'' | system) set -- -Ddefault_system=auto -Druby_system=disabled -Dmri_version=3.1 ;; \
+	ruby) mri=$$(pkg-config --list-all | sed -n 's/^ruby-\([0-9][0-9]*\.[0-9][0-9]*\) .*/\1/p' | sort -t . -k 1,1n -k 2,2n | tail -n 1); \
+		[ -n "$$mri" ] || { echo "MKXPZ=ruby needs Ruby's development files (ruby-dev, or ruby-devel)" >&2; exit 1; }; \
+		set -- -Ddefault_system=auto -Druby_system=enabled -Dmri_version="$$mri" ;; \
+	bundled) set -- -Ddefault_system=disabled -Druby_system=auto -Dmri_version=3.1 ;; \
+	*) echo "MKXPZ is system, ruby or bundled, not $(MKXPZ)" >&2; exit 1 ;; \
+	esac; \
+	mkdir -p "$(BUILD)/mkxp-z/src"; cp -pR mkxp-z/. "$(BUILD)/mkxp-z/src/"; cd "$(BUILD)/mkxp-z"; \
+	stage=$$(pwd -P)/stage; cd src; \
+	if [ -d build ]; then set -- --reconfigure "$$@"; fi; \
+	meson setup --prefix "$$stage" --buildtype release -Dstrip=true -Db_lto=true -Dangle=disabled "$$@" build; \
+	meson compile -C build; \
+	rm -rf "$$stage"; meson install -C build --no-rebuild --tags mkxp-z >/dev/null; \
+	ls "$$stage"/mkxp-z.* >/dev/null 2>&1 || { echo "the build finished but installed no mkxp-z executable" >&2; exit 1; }; \
+	upstream=$$(sed -n 's/^\([0-9a-f]\{7\}\)[0-9a-f]*$$/\1/p' git-hash | tail -n 1); \
+	printf '%s (TuxTavern %s)%s\n' "$${upstream:-unknown}" "$$(git -C "$$src" log -1 --format=%h 2>/dev/null || echo unknown)" \
+		"$${mri:+, system Ruby $$mri}" >"$$stage/VERSION"; \
+	[ -z "$$mri" ] || for v in rubylibdir rubyarchdir; do pkg-config --variable=$$v "ruby-$$mri"; done >"$$stage/loadpath"
+
+# The launcher's files go in first: PMJS's install lists every installed file in build-info.json,
+# which pmjs self-test checks. bin/tt finds its files from its own path, so PREFIX/bin gets a wrapper.
+install: all
+	rm -rf "$(LIBDIR)"
+	mkdir -p "$(LIBDIR)/bin" "$(LIBDIR)/share/tuxtavern"
+	cp tt "$(LIBDIR)/bin/tt" && chmod 755 "$(LIBDIR)/bin/tt"
+	cp -R lib/. "$(LIBDIR)/share/tuxtavern/"
+	find "$(LIBDIR)/share/tuxtavern" -type d -exec chmod 755 {} +
+	find "$(LIBDIR)/share/tuxtavern" -type f -exec chmod 644 {} +
+	DESTDIR="$(DESTDIR)" cmake --install "$(BUILD)/pmjs" --prefix "$(PREFIX)/lib/tuxtavern"
+	@if [ -d "$(BUILD)/mkxp-z/stage" ]; then mkdir -p "$(LIBDIR)/lib" && cp -R "$(BUILD)/mkxp-z/stage" "$(LIBDIR)/lib/mkxp-z"; fi
+	mkdir -p "$(DESTDIR)$(PREFIX)/bin"
+	printf '#!/bin/sh\nexec "%s/lib/tuxtavern/bin/tt" "$$@"\n' "$(PREFIX)" >"$(DESTDIR)$(PREFIX)/bin/tt"
+	chmod 755 "$(DESTDIR)$(PREFIX)/bin/tt"
+	@# The command was tuxtavern before; its old wrapper points at a file that is gone now.
+	@! grep -qs '^exec "$(LIBDIR)/bin/tuxtavern"' "$(DESTDIR)$(PREFIX)/bin/tuxtavern" || rm -f "$(DESTDIR)$(PREFIX)/bin/tuxtavern"
+	@case ":$$PATH:" in *":$(PREFIX)/bin:"*) ;; *) [ -n "$(DESTDIR)" ] || echo "$(PREFIX)/bin is not on PATH: add it, or run $(PREFIX)/bin/tt." ;; esac
+
+uninstall:
+	rm -rf "$(LIBDIR)" "$(DESTDIR)$(PREFIX)/bin/tt"
+
+# Every suite CLAUDE.md lists; native tests need Xvfb.
+test:
+	cd pmjs && cmake --preset dev && cmake --build --preset dev && ctest --preset dev
+	cd pmjs && npm ci && npm run lint && npm run licensing && npm test
+	node --test test/*.test.cjs
+	@for s in sh dash 'busybox sh'; do command -v $${s%% *} >/dev/null || continue; \
+		echo "== $$s"; $$s test/launcher/run.sh || exit 1; done
+	shellcheck tt pmjs/tools/pmjs.sh tools/apk.sh
+
+clean:
+	rm -rf "$(BUILD)/pmjs" "$(BUILD)/mkxp-z"
+
+.PHONY: all pmjs mkxp-z install uninstall test clean

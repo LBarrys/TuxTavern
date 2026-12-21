@@ -27,11 +27,12 @@ Runs Windows RPG Maker XP/VX/VX Ace/MV/MZ games natively on Linux (glibc or musl
 
 - Match the surrounding style; comments only where the why isn't obvious.
 - Every change gets a test that fails without it. All must pass:
-  - `sh test/launcher/run.sh`, `busybox sh test/launcher/run.sh` and `dash test/launcher/run.sh` (launcher, `lib/`)
-  - `node --test test/*.test.cjs` (install scripts, `REUSE.toml`)
+  - `sh test/launcher/run.sh`, `busybox sh test/launcher/run.sh` and `dash test/launcher/run.sh` (launcher, `lib/`, `Makefile`)
+  - `node --test test/*.test.cjs` (`apk.sh`, `REUSE.toml`)
   - in `pmjs/`: `npm test`, `npx eslint js runner tools test`; `ctest` (needs Xvfb)
-- `tt`, `pmjs/tools/pmjs.sh`, `tools/apk.sh` and `tools/install.sh` are POSIX sh: `shellcheck` clean, run under
-  bash, dash and BusyBox sh.
+- `tt`, `pmjs/tools/pmjs.sh` and `tools/apk.sh` are POSIX sh: `shellcheck` clean, run under
+  bash, dash and BusyBox sh. The `Makefile` builds each engine with its own build system (pmjs/: CMake,
+  mkxp-z/: Meson) and installs; its recipes are POSIX sh too.
 - MV/MZ: behave like NW.js (e.g. `require`/`process` in the page, no `module`/`exports`).
 - RGSS shims loaded before the game's scripts hook with `alias_method`, never `prepend`
   (a game's later `alias` would recurse forever). `prepend` only after game scripts load.
