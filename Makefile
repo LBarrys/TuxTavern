@@ -77,8 +77,6 @@ test:
 	cd pmjs && cmake --preset dev && cmake --build --preset dev && ctest --preset dev
 	cd pmjs && npm ci && npm run lint && npm run licensing && npm test
 	node --test test/*.test.cjs
-	@for s in sh dash 'busybox sh'; do command -v $${s%% *} >/dev/null || continue; \
-		echo "== $$s"; $$s test/launcher/run.sh || exit 1; done
 	shellcheck pmjs/tools/pmjs.sh tools/apk.sh
 
 clean:

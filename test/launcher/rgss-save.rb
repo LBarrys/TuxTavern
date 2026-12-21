@@ -1,4 +1,4 @@
-# Saves shaped like RGSS ones, for the Marshal round-trip test (marshal-test.js, run.sh).
+# Saves shaped like RGSS ones, for the Marshal round-trip test (marshal-test.js, launcher.test.cjs).
 class Table
   attr_accessor :data
   def initialize(d) @data = d end

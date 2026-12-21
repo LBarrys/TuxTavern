@@ -35,9 +35,6 @@ configure with `-DFETCHCONTENT_SOURCE_DIR_PMJS_EFFEKSEER=DIR` (or `-DPMJS_EFFEKS
 (cd pmjs && cmake --preset dev && cmake --build --preset dev --parallel 4 && ctest --preset dev)
 (cd pmjs && npm ci && npm run lint && npm run licensing && npm test)
 node --test test/*.test.cjs
-sh test/launcher/run.sh
-busybox sh test/launcher/run.sh
-dash test/launcher/run.sh
 shellcheck pmjs/tools/pmjs.sh tools/apk.sh
 ```
 

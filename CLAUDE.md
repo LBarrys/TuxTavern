@@ -27,8 +27,8 @@ Runs Windows RPG Maker XP/VX/VX Ace/MV/MZ games natively on Linux (glibc or musl
 
 - Match the surrounding style; comments only where the why isn't obvious.
 - Every change gets a test that fails without it. All must pass:
-  - `sh test/launcher/run.sh`, `busybox sh test/launcher/run.sh` and `dash test/launcher/run.sh` (launcher, `lib/`, `Makefile`)
-  - `node --test test/*.test.cjs` (`apk.sh`, `REUSE.toml`)
+  - `node --test test/*.test.cjs` (launcher, `lib/`, the RGSS shims, `Makefile`, `apk.sh`, `REUSE.toml`;
+    `launcher.test.cjs` runs `tt` as a user does, with stand-ins in `test/launcher/`)
   - in `pmjs/`: `npm test`, `npx eslint js runner tools test`; `ctest` (needs Xvfb)
 - `tt` is Node.js (18 or newer; CommonJS, Node's own modules only). It hands its process over to the
   game (`process.execve`, through `/bin/sh` to raise the open-files limit) rather than run beside it;
