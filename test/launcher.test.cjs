@@ -399,6 +399,27 @@ test('MV and MZ games run on pmjs, with the cheat menu, settings and the player\
   done();
 });
 
+test('an installed PMJS: tt starts its pmjs.mjs itself, and pmjs needs no library path', () => {
+  const { check, ok, done } = checks();
+  // An install's layout: bin/tt, bin/pmjs (pmjs.sh), share/pmjs/tools/pmjs.mjs, share/tuxtavern.
+  const inst = `${fx}/pmjsinst`;
+  write(`${inst}/bin/tt`, fs.readFileSync(tt), 0o755);
+  fs.cpSync(`${root}/lib`, `${inst}/share/tuxtavern`, { recursive: true });
+  write(`${inst}/bin/pmjs`, fs.readFileSync(`${root}/pmjs/tools/pmjs.sh`), 0o755);
+  write(`${inst}/share/pmjs/tools/pmjs.mjs`, "console.log(`pmjs.mjs root=${process.argv[2]} ld=${process.env.LD_LIBRARY_PATH || ''} args=${process.argv.slice(3).join(' ')}`);\n");
+  let out = tuxtavern([`${fx}/mz`], { PATH: `${fx}/pm/apt:${minbin}`, XDG_CACHE_HOME: `${fx}/cache` }, { tt: `${inst}/bin/tt` });
+  check('tt prepares the game with pmjs.mjs, given the install root', out, `pmjs.mjs root=${inst} ld= args=prepare --game ${fx}/mz`);
+  check('and runs it the same way', out, `pmjs.mjs root=${inst} ld= args=run --game ${fx}/mz`);
+  out = tuxtavern(['-i', `${fx}/mz`], { PATH: minbin }, { tt: `${inst}/bin/tt` });
+  check('--info asks it for the version', out, `runtime: ${inst}/bin/pmjs (pmjs.mjs root=${inst} ld= args=--version)`);
+  out = run(`${inst}/bin/pmjs`, ['--version'], { env: { PATH: `${path.dirname(process.execPath)}:${minbin}`, LD_LIBRARY_PATH: '' } });
+  check('the pmjs command starts pmjs.mjs with the install root', out, `pmjs.mjs root=${inst} `);
+  ok(`without setting a library path (the add-on finds its own): ${out}`, out.includes(' ld= '));
+  out = run(`${inst}/bin/pmjs`, ['--version'], { env: { PATH: minbin, PMJS_NODE: process.execPath } });
+  check('PMJS_NODE names the node it uses', out, 'args=--version');
+  done();
+});
+
 test('XP, VX and VX Ace games run on mkxp-z, with the shims, the RTP and the game\'s own settings', () => {
   const { check, ok, done } = checks();
   // The installed layout make install makes with MKXPZ: bin/tt, share/tuxtavern and lib/mkxp-z, here

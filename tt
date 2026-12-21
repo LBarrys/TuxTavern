@@ -141,6 +141,10 @@ async function main(argv) {
   // An install keeps pmjs beside this script (in a checkout, pmjs/ is its source), and mkxp-z in
   // lib/mkxp-z (make MKXPZ=...).
   const pmjs = executable(`${here}/pmjs`) ? `${here}/pmjs` : which('pmjs');
+  // An install's bin/pmjs only starts pmjs.mjs with the install root, so tt starts it itself.
+  const pmjsScript = `${here}/../share/pmjs/tools/pmjs.mjs`;
+  const pmjsCommand = args => (pmjs === `${here}/pmjs` && isFile(pmjsScript)
+    ? [env.PMJS_NODE || process.execPath, [pmjsScript, path.dirname(here), ...args]] : [pmjs, args]);
   let mkxpz = '';
   const mkxpzDir = `${here}/../lib/mkxp-z`;
   for (const name of globCi(mkxpzDir, 'mkxp-z.*')) {
@@ -220,7 +224,7 @@ async function main(argv) {
       }
     } else if (engine === 'mv' || engine === 'mz') {
       if (pmjs) {
-        const result = childProcess.spawnSync(pmjs, ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+        const result = childProcess.spawnSync(...pmjsCommand(['--version']), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
         const version = ((result.stdout || '') + (result.status === 0 ? '' : '\nversion unknown')).replace(/^\n+|\n+$/g, '');
         console.log(`runtime: ${pmjs} (${version})`);
       } else console.log(`runtime: pmjs not installed (${pmjsHint()} in a TuxTavern checkout)`);
@@ -286,9 +290,9 @@ async function main(argv) {
       try { fs.writeFileSync(`${cache}/tuxtavern.js`, adapter); } catch { die(`cannot write ${cache}/tuxtavern.js`); }
       prepare.push('--adapter', `${cache}/tuxtavern.js`);
     }
-    if (exec(pmjs, ['prepare', ...prepare], { wait: true, stdio: [0, 2, 2] }) !== 0) throw new Exit(1);
+    if (exec(...pmjsCommand(['prepare', ...prepare]), { wait: true, stdio: [0, 2, 2] }) !== 0) throw new Exit(1);
     env.SDL_VIDEODRIVER = 'wayland';
-    return exec(pmjs, ['run', '--game', dir, '--save-root', `${dir}/save`]);
+    return exec(...pmjsCommand(['run', '--game', dir, '--save-root', `${dir}/save`]));
   }
 
   // The one PMJS adapter: the plugins to leave out (switched off before any loads; a name matches
