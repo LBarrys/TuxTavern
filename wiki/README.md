@@ -21,4 +21,4 @@ It is one command, `tt`, in front of two engines:
 - [Modding and fixes](Modding.md): your own scripts, mod files, save editing.
 - [Credits](Credits.md): who wrote what, and the licences.
 
-Developers: see [`DEVELOPING.md`](../DEVELOPING.md) for building with tests and porting upstream changes.
+Developers: see [`DEVELOPING.md`](DEVELOPING.md) for building with tests and porting upstream changes.

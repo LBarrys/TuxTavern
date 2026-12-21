@@ -13,7 +13,7 @@ subprojects into its source tree). `make install` installs what was built under
 their own path, so not a symlink; do not strip them: PMJS checks them against `build-info.json`, which
 its CMake install writes over everything installed before it, so the launcher's files go first).
 `DESTDIR` stages it for a package; `CMAKE_FLAGS` go to CMake. The build packages per distribution are
-in [wiki/Installing.md](wiki/Installing.md); the tests also need Xvfb (`xvfb xauth` on Debian).
+in [Installing.md](Installing.md); the tests also need Xvfb (`xvfb xauth` on Debian).
 
 Alpine, as a package rebuilt and upgraded after each `git pull`: `doas sh tools/apk.sh` (installs
 `tuxtavern@busylinux`, signed with `/root/keys/local.rsa`, as BusyLinux's `update.sh` does). It installs

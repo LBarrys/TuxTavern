@@ -6,7 +6,7 @@
 #   make MKXPZ=bundled        ... with its own copies of every library (slow)
 #   doas make install         into /usr/local: what was built (PREFIX=~/.local needs no root)
 #   make uninstall | test | clean
-# CMAKE_FLAGS go to CMake, e.g. CMAKE_FLAGS=-DFETCHCONTENT_SOURCE_DIR_PMJS_EFFEKSEER=DIR (DEVELOPING.md).
+# CMAKE_FLAGS go to CMake, e.g. CMAKE_FLAGS=-DFETCHCONTENT_SOURCE_DIR_PMJS_EFFEKSEER=DIR (wiki/DEVELOPING.md).
 
 PREFIX = /usr/local
 DESTDIR =
