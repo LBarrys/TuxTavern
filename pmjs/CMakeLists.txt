@@ -133,7 +133,6 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-  find_program(XVFB_RUN xvfb-run REQUIRED)
   find_program(NODE_EXECUTABLE node REQUIRED)
 
   function(pmjs_add_cpp_test TARGET TEST_NAME)
@@ -154,54 +153,54 @@ if(BUILD_TESTING)
   target_link_libraries(pmjs-asset-processor-test PRIVATE PkgConfig::PNG PkgConfig::ZLIB pmjs_lz4 pthread)
   pmjs_add_cpp_test(pmjs-tile-assets-test native-tile-assets test/tile-assets.cpp)
   target_link_libraries(pmjs-tile-assets-test PRIVATE pmjs_runtime)
-  add_test(NAME node-prepared-tiles COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-tiles COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-tiles.cjs" $<TARGET_FILE:pmjs_native>)
-  add_test(NAME node-prepared-tiles-diagnostics-off COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-tiles-diagnostics-off COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-tiles.cjs" $<TARGET_FILE:pmjs_native> --diagnostics-off)
   set_tests_properties(node-prepared-tiles node-prepared-tiles-diagnostics-off PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   add_executable(pmjs-derived-images-test test/derived-images.cpp)
   target_link_libraries(pmjs-derived-images-test PRIVATE pmjs_runtime)
-  add_test(NAME native-derived-images COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-derived-images-test>)
+  add_test(NAME native-derived-images COMMAND $<TARGET_FILE:pmjs-derived-images-test>)
   set_tests_properties(native-derived-images PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   add_executable(pmjs-prepared-page-hash-once-test test/prepared-page-hash-once.cpp)
   target_link_libraries(pmjs-prepared-page-hash-once-test PRIVATE pmjs_runtime)
   target_link_options(pmjs-prepared-page-hash-once-test PRIVATE "-Wl,--wrap=av_sha_alloc")
-  add_test(NAME native-prepared-page-hash-once COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-prepared-page-hash-once-test>)
+  add_test(NAME native-prepared-page-hash-once COMMAND $<TARGET_FILE:pmjs-prepared-page-hash-once-test>)
   set_tests_properties(native-prepared-page-hash-once PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   add_executable(pmjs-shared-prepared-pages-test test/shared-prepared-pages.cpp)
   target_link_libraries(pmjs-shared-prepared-pages-test PRIVATE pmjs_runtime)
-  add_test(NAME native-shared-prepared-pages COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-shared-prepared-pages-test>)
+  add_test(NAME native-shared-prepared-pages COMMAND $<TARGET_FILE:pmjs-shared-prepared-pages-test>)
   set_tests_properties(native-shared-prepared-pages PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-shared-prepared-pages COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-shared-prepared-pages COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-shared-prepared-pages.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-shared-prepared-pages PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   add_executable(pmjs-grayscale-images-test test/grayscale-images.cpp)
   target_compile_options(pmjs-grayscale-images-test PRIVATE ${PMJS_BASE_COMPILE_OPTIONS})
   target_link_libraries(pmjs-grayscale-images-test PRIVATE pmjs_runtime)
-  add_test(NAME native-grayscale-images COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-grayscale-images-test>)
+  add_test(NAME native-grayscale-images COMMAND $<TARGET_FILE:pmjs-grayscale-images-test>)
   set_tests_properties(native-grayscale-images PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   add_executable(pmjs-tile-lifetime-test test/tile-lifetime.cpp)
   target_compile_options(pmjs-tile-lifetime-test PRIVATE ${PMJS_BASE_COMPILE_OPTIONS})
   target_link_libraries(pmjs-tile-lifetime-test PRIVATE pmjs_runtime)
-  add_test(NAME native-tile-lifetime COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-tile-lifetime-test>)
+  add_test(NAME native-tile-lifetime COMMAND $<TARGET_FILE:pmjs-tile-lifetime-test>)
   set_tests_properties(native-tile-lifetime PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(pmjs-compact-allocation-failure-test test/compact-allocation-failure.cpp)
     target_link_libraries(pmjs-compact-allocation-failure-test PRIVATE pmjs_runtime)
     target_link_options(pmjs-compact-allocation-failure-test PRIVATE
       "-Wl,--wrap=glTexImage2D" "-Wl,--wrap=glGetError")
-    add_test(NAME native-compact-allocation-failure COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-compact-allocation-failure-test>)
+    add_test(NAME native-compact-allocation-failure COMMAND $<TARGET_FILE:pmjs-compact-allocation-failure-test>)
     set_tests_properties(native-compact-allocation-failure PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
     add_executable(pmjs-tile-allocation-failure-test test/tile-allocation-failure.cpp)
     target_link_libraries(pmjs-tile-allocation-failure-test PRIVATE pmjs_runtime)
     target_link_options(pmjs-tile-allocation-failure-test PRIVATE
       "-Wl,--wrap=glTexImage2D" "-Wl,--wrap=glBufferData" "-Wl,--wrap=glGetError")
-    add_test(NAME native-tile-allocation-failure COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-tile-allocation-failure-test>)
+    add_test(NAME native-tile-allocation-failure COMMAND $<TARGET_FILE:pmjs-tile-allocation-failure-test>)
     set_tests_properties(native-tile-allocation-failure PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
     add_executable(pmjs-program-binary-cache-test test/program-binary-cache.cpp)
     target_link_libraries(pmjs-program-binary-cache-test PRIVATE pmjs_runtime)
     target_compile_options(pmjs-program-binary-cache-test PRIVATE -UNDEBUG)
-    add_test(NAME native-program-binary-cache COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+    add_test(NAME native-program-binary-cache COMMAND ${NODE_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/test/node-program-binary-cache.cjs" $<TARGET_FILE:pmjs-program-binary-cache-test>)
     set_tests_properties(native-program-binary-cache PROPERTIES
       ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
@@ -213,31 +212,31 @@ if(BUILD_TESTING)
       "-Wl,--wrap=glCompileShader" "-Wl,--wrap=glLinkProgram"
       "-Wl,--wrap=glGetShaderiv" "-Wl,--wrap=glGetProgramiv"
       "-Wl,--wrap=glCreateProgram" "-Wl,--wrap=glDeleteProgram")
-    add_test(NAME native-renderer-shader-cache COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-renderer-shader-cache-test>)
+    add_test(NAME native-renderer-shader-cache COMMAND $<TARGET_FILE:pmjs-renderer-shader-cache-test>)
     set_tests_properties(native-renderer-shader-cache PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
     add_executable(pmjs-renderer-duplicate-sprites-test test/renderer-duplicate-sprites.cpp)
     target_link_libraries(pmjs-renderer-duplicate-sprites-test PRIVATE pmjs_runtime)
     target_compile_options(pmjs-renderer-duplicate-sprites-test PRIVATE -UNDEBUG)
     target_link_options(pmjs-renderer-duplicate-sprites-test PRIVATE "-Wl,--wrap=glReadPixels")
-    add_test(NAME native-renderer-duplicate-sprites COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-renderer-duplicate-sprites-test>)
+    add_test(NAME native-renderer-duplicate-sprites COMMAND $<TARGET_FILE:pmjs-renderer-duplicate-sprites-test>)
     set_tests_properties(native-renderer-duplicate-sprites PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;PMJS_GRAPHICS_DIAGNOSTICS=1")
     add_executable(pmjs-renderer-precision-test test/renderer-precision.cpp)
     target_link_libraries(pmjs-renderer-precision-test PRIVATE pmjs_runtime)
     target_compile_options(pmjs-renderer-precision-test PRIVATE -UNDEBUG)
     target_link_options(pmjs-renderer-precision-test PRIVATE "-Wl,--wrap=glLinkProgram")
-    add_test(NAME native-renderer-precision COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-renderer-precision-test>)
+    add_test(NAME native-renderer-precision COMMAND $<TARGET_FILE:pmjs-renderer-precision-test>)
     set_tests_properties(native-renderer-precision PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
     add_executable(pmjs-renderer-video-coverage-test test/renderer-video-coverage.cpp)
     target_link_libraries(pmjs-renderer-video-coverage-test PRIVATE pmjs_runtime)
     target_compile_options(pmjs-renderer-video-coverage-test PRIVATE -UNDEBUG)
-    add_test(NAME native-renderer-video-coverage COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-renderer-video-coverage-test>)
+    add_test(NAME native-renderer-video-coverage COMMAND $<TARGET_FILE:pmjs-renderer-video-coverage-test>)
     set_tests_properties(native-renderer-video-coverage PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;PMJS_GRAPHICS_DIAGNOSTICS=1")
   endif()
-  add_test(NAME node-writable-filesystem COMMAND ${XVFB_RUN} -a ${CMAKE_COMMAND} -E env
+  add_test(NAME node-writable-filesystem COMMAND ${CMAKE_COMMAND} -E env
     SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
     PMJS_NATIVE_ADDON=$<TARGET_FILE:pmjs_native>
     ${NODE_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test/node-writable-filesystem.cjs)
-  add_test(NAME node-async-loading COMMAND ${XVFB_RUN} -a ${CMAKE_COMMAND} -E env
+  add_test(NAME node-async-loading COMMAND ${CMAKE_COMMAND} -E env
     SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
     PMJS_NATIVE_ADDON=$<TARGET_FILE:pmjs_native>
     ${NODE_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test/node-async-loading.cjs)
@@ -246,28 +245,28 @@ if(BUILD_TESTING)
   add_executable(pmjs-renderer-construction-test test/renderer-construction.cpp)
   target_link_libraries(pmjs-renderer-construction-test PRIVATE pmjs_runtime)
   target_compile_options(pmjs-renderer-construction-test PRIVATE -UNDEBUG)
-  add_test(NAME native-renderer-construction COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-renderer-construction-test>)
+  add_test(NAME native-renderer-construction COMMAND $<TARGET_FILE:pmjs-renderer-construction-test>)
   set_tests_properties(native-renderer-construction PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-prepared-page-encoding COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-page-encoding COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-page-encoding.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-prepared-page-encoding PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-prepared-wide-image COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-wide-image COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-wide-image.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-prepared-wide-image PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-prepared-invalid-entry COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-invalid-entry COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-invalid-entry.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-prepared-invalid-entry PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-image-recovery COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-image-recovery COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-image-recovery.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-image-recovery PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-encrypted-images COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-encrypted-images COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-encrypted-images.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-encrypted-images PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   pmjs_add_cpp_test(pmjs-filter-precision-test native-filter-precision test/filter-precision.cpp)
   add_executable(pmjs-renderer-clear-test test/renderer-clear.cpp)
   target_link_libraries(pmjs-renderer-clear-test PRIVATE pmjs_runtime)
   target_compile_options(pmjs-renderer-clear-test PRIVATE -UNDEBUG)
-  add_test(NAME native-renderer-clear COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-renderer-clear-test>)
+  add_test(NAME native-renderer-clear COMMAND $<TARGET_FILE:pmjs-renderer-clear-test>)
   set_tests_properties(native-renderer-clear PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
   pmjs_add_cpp_test(pmjs-media-mix-test native-audio-mix-unit test/media-mix.cpp)
   pmjs_add_cpp_test(pmjs-stream-pcm-buffer-test native-stream-pcm-buffer test/stream-pcm-buffer.cpp)
@@ -289,7 +288,7 @@ if(BUILD_TESTING)
   target_include_directories(pmjs-image-capabilities-test PRIVATE src)
   target_compile_options(pmjs-image-capabilities-test PRIVATE ${PMJS_BASE_COMPILE_OPTIONS})
   target_link_libraries(pmjs-image-capabilities-test PRIVATE pmjs_runtime)
-  add_test(NAME native-image-capabilities COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-image-capabilities-test>)
+  add_test(NAME native-image-capabilities COMMAND $<TARGET_FILE:pmjs-image-capabilities-test>)
   add_executable(pmjs-audio-assets-test test/audio-assets.cpp)
   target_include_directories(pmjs-audio-assets-test PRIVATE src)
   target_link_libraries(pmjs-audio-assets-test PRIVATE pmjs_runtime)
@@ -301,11 +300,11 @@ if(BUILD_TESTING)
   target_include_directories(pmjs-effects-gl-state-test PRIVATE src)
   target_compile_options(pmjs-effects-gl-state-test PRIVATE ${PMJS_BASE_COMPILE_OPTIONS})
   target_link_libraries(pmjs-effects-gl-state-test PRIVATE pmjs_runtime Effekseer)
-  add_test(NAME native-effects-gl-state COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-effects-gl-state-test>
+  add_test(NAME native-effects-gl-state COMMAND $<TARGET_FILE:pmjs-effects-gl-state-test>
     "${CMAKE_CURRENT_BINARY_DIR}/test-assets" 3)
   set_tests_properties(native-effects-gl-state PROPERTIES
     ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1" RESOURCE_LOCK pmjs_effect_fixtures)
-  add_test(NAME native-effects-gl-state-es2 COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-effects-gl-state-test>
+  add_test(NAME native-effects-gl-state-es2 COMMAND $<TARGET_FILE:pmjs-effects-gl-state-test>
     "${CMAKE_CURRENT_BINARY_DIR}/test-assets" 2)
   set_tests_properties(native-effects-gl-state-es2 PROPERTIES
     ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;MESA_GLES_VERSION_OVERRIDE=2.0" RESOURCE_LOCK pmjs_effect_fixtures)
@@ -337,11 +336,11 @@ if(BUILD_TESTING)
   target_include_directories(pmjs-image-install-failure-test PRIVATE src)
   target_link_libraries(pmjs-image-install-failure-test PRIVATE pmjs_runtime)
   target_link_options(pmjs-image-install-failure-test PRIVATE "-Wl,--wrap=_Znwm")
-  add_test(NAME native-image-install-failure COMMAND ${XVFB_RUN} -a
+  add_test(NAME native-image-install-failure COMMAND
     $<TARGET_FILE:pmjs-image-install-failure-test> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(native-image-install-failure PROPERTIES
     FIXTURES_REQUIRED pmjs_assets ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-image-load-failure COMMAND ${XVFB_RUN} -a "${CMAKE_COMMAND}" -E env
+  add_test(NAME node-image-load-failure COMMAND "${CMAKE_COMMAND}" -E env
     "LD_PRELOAD=$<TARGET_FILE:pmjs-image-load-fault>" "LIBGL_ALWAYS_SOFTWARE=1" "SDL_AUDIODRIVER=dummy"
     ${NODE_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/test/node-image-load-failure.cjs"
     $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
@@ -361,18 +360,18 @@ if(BUILD_TESTING)
   target_compile_options(pmjs-dialog-modal-test PRIVATE ${PMJS_BASE_COMPILE_OPTIONS})
   target_link_libraries(pmjs-dialog-modal-test PRIVATE pmjs_runtime)
   add_test(NAME native-dialog-modal COMMAND
-    ${XVFB_RUN} -a $<TARGET_FILE:pmjs-dialog-modal-test>)
+    $<TARGET_FILE:pmjs-dialog-modal-test>)
   set_tests_properties(native-dialog-modal PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;PMJS_WINDOW_SIZE=816x624" TIMEOUT 120)
   target_include_directories(pmjs-platform-input-test PRIVATE src)
   target_compile_options(pmjs-platform-input-test PRIVATE ${PMJS_BASE_COMPILE_OPTIONS})
   target_link_libraries(pmjs-platform-input-test PRIVATE ${PMJS_PLATFORM_LIBS})
   add_test(NAME native-input COMMAND
-    ${XVFB_RUN} -a $<TARGET_FILE:pmjs-platform-input-test>)
+    $<TARGET_FILE:pmjs-platform-input-test>)
   add_test(NAME native-input-no-exit-hotkey COMMAND
-    ${XVFB_RUN} -a $<TARGET_FILE:pmjs-platform-input-test> --no-exit-hotkey)
+    $<TARGET_FILE:pmjs-platform-input-test> --no-exit-hotkey)
   set_tests_properties(native-input-no-exit-hotkey PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
   add_test(NAME native-input-exit-back COMMAND
-    ${XVFB_RUN} -a $<TARGET_FILE:pmjs-platform-input-test> --exit-back)
+    $<TARGET_FILE:pmjs-platform-input-test> --exit-back)
   set_tests_properties(native-input-exit-back PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
   set_tests_properties(native-input PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
   file(GLOB PMJS_JS_TESTS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -398,7 +397,7 @@ if(BUILD_TESTING)
   add_test(NAME native-video-failure COMMAND pmjs-video-failure-test
     "${CMAKE_CURRENT_BINARY_DIR}/test-assets/fixture-video.mp4")
   set_tests_properties(native-video-failure PROPERTIES FIXTURES_REQUIRED pmjs_assets)
-  add_test(NAME node-video-load-failure COMMAND ${XVFB_RUN} -a "${CMAKE_COMMAND}" -E env
+  add_test(NAME node-video-load-failure COMMAND "${CMAKE_COMMAND}" -E env
     "LD_PRELOAD=$<TARGET_FILE:pmjs-video-load-fault>" "LIBGL_ALWAYS_SOFTWARE=1" "SDL_AUDIODRIVER=dummy"
     ${NODE_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/test/node-video-load-failure.cjs"
     $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
@@ -407,12 +406,12 @@ if(BUILD_TESTING)
   add_test(NAME native-audio-failure COMMAND pmjs-audio-failure-test
     "${CMAKE_CURRENT_BINARY_DIR}/test-assets/short-audio.flac")
   set_tests_properties(native-audio-failure PROPERTIES FIXTURES_REQUIRED pmjs_assets TIMEOUT 15)
-  add_test(NAME node-video-eof COMMAND ${XVFB_RUN} -a "${CMAKE_COMMAND}" -E env
+  add_test(NAME node-video-eof COMMAND "${CMAKE_COMMAND}" -E env
     "LIBGL_ALWAYS_SOFTWARE=1" "SDL_AUDIODRIVER=dummy"
     ${NODE_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/test/node-video-eof.cjs"
     $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(node-video-eof PROPERTIES TIMEOUT 10)
-  add_test(NAME node-video-clock COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-video-clock COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-video-clock.cjs"
     $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(node-video-clock PROPERTIES TIMEOUT 10
@@ -428,7 +427,7 @@ if(BUILD_TESTING)
   target_compile_options(pmjs-canvas-upload-test PRIVATE -UNDEBUG)
   add_test(NAME native-canvas-upload COMMAND pmjs-canvas-upload-test)
   foreach(PMJS_NODE_TEST IN ITEMS node-desktop node-filter-intermediate-cache node-identity-filter-shader node-nearest-tile-shader node-tile-texture-pairs node-scene node-resident-scenery-tiles node-sprite-byte-precision node-pixi4-clear node-window-layer-clears node-mask-pixels node-renderer-stats node-renderer-fast-paths node-empty-sprite node-released-sprite-image node-sharp-presentation node-preparation-progress node-derived-sprite node-uniform-inline-matrix node-filter-coordinates node-filter-input node-filter-target-pool node-filter-region-cap node-bitmap-region-batching node-bitmap-region-flash node-mv-bitmap-filtering node-tile-edge-filtering node-linear-tiling-palette node-linear-sprite-palette node-prepared-linear-palette node-yed-retained-tiles node-presentation-byte-precision node-render-to-image node-render-to-canvas node-render-target-filters node-image-coalesce node-image-retention node-image-cpu-cache node-canvas-raster-cache node-tile-layer-arguments node-image-warm-cache node-image-no-warm-cache node-deferred-images node-deferred-bursts node-image-fallback node-image-bytes node-premultiplied-readback node-audio-bytes node-video-texture node-video-color node-canvas-deferred node-canvas-image-batch node-allocator-reclamation node-canvas-pixels node-canvas-scaled-draw node-canvas-lighting node-canvas-webp node-canvas-radial-gradient node-primitive-surface node-filter-bounds node-tone-boundary-pixels node-mz-color-pixels node-pixi5-zoom-pixels node-pixi5-tiling-pixels node-pixi5-sprite-rounding-pixels node-mz-host-contracts node-mz-sampling-pixels node-mesh-post-tint-overlay node-glyph-cache node-text-layout node-text-layout-cache node-text-upload node-text-stroke node-text-advances node-text-fallback node-compact-sprite node-refresh-rate node-freetype-facade node-primitive-canvas node-workers node-filter-tile-precision)
-    add_test(NAME ${PMJS_NODE_TEST} COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+    add_test(NAME ${PMJS_NODE_TEST} COMMAND ${NODE_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/test/${PMJS_NODE_TEST}.cjs" $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
     set_tests_properties(${PMJS_NODE_TEST} PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
   endforeach()
@@ -436,93 +435,93 @@ if(BUILD_TESTING)
   set_tests_properties(node-canvas-lighting PROPERTIES ENVIRONMENT
     "LIBGL_ALWAYS_SOFTWARE=1;PMJS_TEST_DEBUG_BUILD=$<CONFIG:Debug>")
   foreach(PMJS_FRAME_BUDGET 0 64 8000 32000 262144)
-    add_test(NAME node-prepared-animation-pressure-${PMJS_FRAME_BUDGET} COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+    add_test(NAME node-prepared-animation-pressure-${PMJS_FRAME_BUDGET} COMMAND ${NODE_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-animation-pressure.cjs" $<TARGET_FILE:pmjs_native> ${PMJS_FRAME_BUDGET})
     set_tests_properties(node-prepared-animation-pressure-${PMJS_FRAME_BUDGET} PROPERTIES
       ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   endforeach()
-  add_test(NAME node-prepared-frame-cache COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-frame-cache COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-frame-cache.cjs" $<TARGET_FILE:pmjs_native>
     "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
-  add_test(NAME node-prepared-cpu-cache COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-cpu-cache COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-cpu-cache.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-prepared-cpu-cache PROPERTIES ENVIRONMENT
     "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-preparation-fallback COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-preparation-fallback COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-preparation-fallback.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-preparation-fallback PROPERTIES
     ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-prepared-palette-frame-cache COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-palette-frame-cache COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-palette-frame-cache.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-prepared-palette-frame-cache PROPERTIES
     ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-prepared-frame-cache-disabled COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-frame-cache-disabled COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-frame-cache.cjs" $<TARGET_FILE:pmjs_native>
     "${CMAKE_CURRENT_BINARY_DIR}/test-assets" --disabled)
-  add_test(NAME node-prepared-frame-cache-default COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-frame-cache-default COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-frame-cache.cjs" $<TARGET_FILE:pmjs_native>
     "${CMAKE_CURRENT_BINARY_DIR}/test-assets" --default)
   set_tests_properties(node-prepared-frame-cache node-prepared-frame-cache-disabled
     node-prepared-frame-cache-default
     PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-sparse-palette COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-sparse-palette COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-sparse-palette.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-sparse-palette PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   set_tests_properties(node-linear-tiling-palette PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-linear-tiling-palette-off COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-linear-tiling-palette-off COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-linear-tiling-palette.cjs" $<TARGET_FILE:pmjs_native> --palettes-off)
   set_tests_properties(node-linear-tiling-palette-off PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;PMJS_PALETTE_IMAGES=0")
   # Unset, palette images are off on software GL.
-  add_test(NAME node-linear-tiling-palette-software COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-linear-tiling-palette-software COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-linear-tiling-palette.cjs" $<TARGET_FILE:pmjs_native> --palettes-off)
   set_tests_properties(node-linear-tiling-palette-software PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;PMJS_PALETTE_IMAGES=")
-  add_test(NAME node-prepared-frame-effects COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-frame-effects COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-frame-effects.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-prepared-frame-effects
     PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-large-prepared-frame COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-large-prepared-frame COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-large-prepared-frame.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-large-prepared-frame
     PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-block-sprite COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-block-sprite COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-block-sprite.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-block-sprite
     PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-block-sprite-legacy-index COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-block-sprite-legacy-index COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-block-sprite.cjs" $<TARGET_FILE:pmjs_native> --legacy-index)
-  add_test(NAME node-compact-sprite-legacy-index COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-compact-sprite-legacy-index COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-compact-sprite.cjs" $<TARGET_FILE:pmjs_native> --legacy-index)
-  add_test(NAME node-compact-sprite-multi-row COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-compact-sprite-multi-row COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-compact-sprite.cjs" $<TARGET_FILE:pmjs_native> --multi-row)
   foreach(mode disabled small-budget)
-    add_test(NAME node-prepared-linear-palette-${mode} COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+    add_test(NAME node-prepared-linear-palette-${mode} COMMAND ${NODE_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-linear-palette.cjs" $<TARGET_FILE:pmjs_native> --${mode})
     set_tests_properties(node-prepared-linear-palette-${mode} PROPERTIES ENVIRONMENT
       "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   endforeach()
   set(PMJS_TEST_PIXI4_SOURCE "" CACHE FILEPATH "Pixi 4 source for RenderTexture pixel validation")
   if(PMJS_TEST_PIXI4_SOURCE)
-    add_test(NAME node-pixi4-render-texture COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+    add_test(NAME node-pixi4-render-texture COMMAND ${NODE_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/test/node-pixi4-render-texture.cjs" $<TARGET_FILE:pmjs_native>
       "${CMAKE_CURRENT_SOURCE_DIR}/test/assets" "${PMJS_TEST_PIXI4_SOURCE}")
     set_tests_properties(node-pixi4-render-texture PROPERTIES ENVIRONMENT
       "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;PMJS_WINDOW_SIZE=32x24")
-    add_test(NAME node-video-coverage COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+    add_test(NAME node-video-coverage COMMAND ${NODE_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/test/node-video-coverage.cjs" $<TARGET_FILE:pmjs_native>
       "${CMAKE_CURRENT_SOURCE_DIR}/test/assets" "${PMJS_TEST_PIXI4_SOURCE}")
     set_tests_properties(node-video-coverage PROPERTIES ENVIRONMENT
       "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;PMJS_WINDOW_SIZE=32x24;PMJS_GRAPHICS_DIAGNOSTICS=1")
-    add_test(NAME node-duplicate-sprites COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+    add_test(NAME node-duplicate-sprites COMMAND ${NODE_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/test/node-duplicate-sprites.cjs" $<TARGET_FILE:pmjs_native>
       "${CMAKE_CURRENT_SOURCE_DIR}/test/assets" "${PMJS_TEST_PIXI4_SOURCE}")
     set_tests_properties(node-duplicate-sprites PROPERTIES ENVIRONMENT
       "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;PMJS_WINDOW_SIZE=32x24;PMJS_GRAPHICS_DIAGNOSTICS=1")
   endif()
-  add_test(NAME node-block-sprite-disabled COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-block-sprite-disabled COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-block-sprite.cjs" $<TARGET_FILE:pmjs_native> --disabled)
   set_tests_properties(node-block-sprite-disabled
     PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-identity-filter-shader-full-resolution COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-identity-filter-shader-full-resolution COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-identity-filter-shader.cjs" $<TARGET_FILE:pmjs_native>
     "${CMAKE_CURRENT_BINARY_DIR}/test-assets" 816x624)
   set_tests_properties(node-identity-filter-shader-full-resolution PROPERTIES ENVIRONMENT
@@ -534,70 +533,70 @@ if(BUILD_TESTING)
     node-compact-sprite-legacy-index node-compact-sprite-multi-row node-identity-filter-shader-full-resolution
     node-derived-sprite node-compact-sprite node-uniform-inline-matrix node-audio-bytes
     PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-pixi4-tiling-pixels COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-pixi4-tiling-pixels COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-pixi4-tiling-pixels.cjs" $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(node-pixi4-tiling-pixels PROPERTIES ENVIRONMENT
     "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;PMJS_WINDOW_SIZE=32x24")
-  add_test(NAME node-bitmap-color COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-bitmap-color COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-bitmap-color.cjs" $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(node-bitmap-color PROPERTIES
     ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy"
     FIXTURES_REQUIRED pmjs_assets)
-  add_test(NAME node-mv-blur COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-mv-blur COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-mv-blur.cjs" $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(node-mv-blur PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-prepared-media COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-media COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-media.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-prepared-media PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-encrypted-audio COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-encrypted-audio COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-encrypted-audio.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-encrypted-audio PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-prepared-media-mv COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-media-mv COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-media.cjs" $<TARGET_FILE:pmjs_native> MV)
   set_tests_properties(node-prepared-media-mv PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   foreach(engine IN ITEMS MV MZ)
-    add_test(NAME node-prepared-media-lz4-${engine} COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+    add_test(NAME node-prepared-media-lz4-${engine} COMMAND ${NODE_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-media.cjs" $<TARGET_FILE:pmjs_native> ${engine} lz4)
     set_tests_properties(node-prepared-media-lz4-${engine} PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   endforeach()
-  add_test(NAME node-prepared-image-load COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-prepared-image-load COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-prepared-image-load.cjs" $<TARGET_FILE:pmjs_native>)
   set_tests_properties(node-prepared-image-load PROPERTIES ENVIRONMENT
     "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;UV_THREADPOOL_SIZE=1")
-  add_test(NAME node-failed-tile-ownership COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-failed-tile-ownership COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-failed-tile-ownership.cjs" $<TARGET_FILE:pmjs_native>)
-  add_test(NAME node-failed-tile-ownership-quit COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-failed-tile-ownership-quit COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-failed-tile-ownership.cjs" $<TARGET_FILE:pmjs_native> --quit-pending)
   set_tests_properties(node-failed-tile-ownership node-failed-tile-ownership-quit PROPERTIES
     TIMEOUT 90 ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;UV_THREADPOOL_SIZE=1")
-  add_test(NAME node-custom-filters COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE} --expose-gc
+  add_test(NAME node-custom-filters COMMAND ${NODE_EXECUTABLE} --expose-gc
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-custom-filters.cjs" $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(node-custom-filters PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
-  add_test(NAME node-filter-target-cache COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-filter-target-cache COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-filter-target-cache.cjs" $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(node-filter-target-cache PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   add_executable(pmjs-filter-target-lifetime-test test/filter-target-lifetime.cpp)
   target_link_libraries(pmjs-filter-target-lifetime-test PRIVATE pmjs_runtime)
   target_compile_options(pmjs-filter-target-lifetime-test PRIVATE -UNDEBUG)
-  add_test(NAME native-filter-target-lifetime COMMAND ${XVFB_RUN} -a $<TARGET_FILE:pmjs-filter-target-lifetime-test>)
+  add_test(NAME native-filter-target-lifetime COMMAND $<TARGET_FILE:pmjs-filter-target-lifetime-test>)
   set_tests_properties(native-filter-target-lifetime PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy")
   set_tests_properties(node-tone-boundary-pixels PROPERTIES ENVIRONMENT
     "LIBGL_ALWAYS_SOFTWARE=1;PMJS_WINDOW_SIZE=64x64")
-  add_test(NAME node-filter-bounds-fullscreen COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-filter-bounds-fullscreen COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-filter-bounds.cjs" $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(node-filter-bounds-fullscreen PROPERTIES ENVIRONMENT
     "LIBGL_ALWAYS_SOFTWARE=1;PMJS_FILTER_BOUNDS=0")
-  add_test(NAME node-pixi-precision COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-pixi-precision COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-pixi-precision.cjs" $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(node-pixi-precision PROPERTIES ENVIRONMENT
     "LIBGL_ALWAYS_SOFTWARE=1")
-  add_test(NAME node-multitexture-sprite-pixels COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-multitexture-sprite-pixels COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-multitexture-sprite-pixels.cjs"
     $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(node-multitexture-sprite-pixels PROPERTIES ENVIRONMENT
     "LIBGL_ALWAYS_SOFTWARE=1")
   function(pmjs_add_presentation_test name game window scale expect)
-    add_test(NAME ${name} COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+    add_test(NAME ${name} COMMAND ${NODE_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/test/node-presentation.cjs" $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
     set_tests_properties(${name} PROPERTIES ENVIRONMENT
       "LIBGL_ALWAYS_SOFTWARE=1;PMJS_TEST_GAME=${game};PMJS_WINDOW_SIZE=${window};PMJS_PRESENT_SCALE=${scale};PMJS_TEST_EXPECT=${expect}")
@@ -611,20 +610,20 @@ if(BUILD_TESTING)
 
   foreach(PMJS_OVERLAY_WINDOW IN ITEMS 192x96 384x240 96x48)
     add_test(NAME node-presentation-overlay-${PMJS_OVERLAY_WINDOW}
-      COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+      COMMAND ${NODE_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/test/node-presentation-overlay.cjs"
       $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
     set_tests_properties(node-presentation-overlay-${PMJS_OVERLAY_WINDOW} PROPERTIES
       ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;PMJS_WINDOW_SIZE=${PMJS_OVERLAY_WINDOW}")
   endforeach()
 
-  add_test(NAME node-presentation-pixels COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+  add_test(NAME node-presentation-pixels COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-presentation-pixels.cjs" $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(node-presentation-pixels PROPERTIES ENVIRONMENT
     "LIBGL_ALWAYS_SOFTWARE=1;PMJS_TEST_GAME=816x624;PMJS_WINDOW_SIZE=640x480")
   foreach(PMJS_ORIENTATION_WINDOW IN ITEMS 32x24 53x47)
     add_test(NAME node-presentation-orientation-${PMJS_ORIENTATION_WINDOW}
-      COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+      COMMAND ${NODE_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/test/node-presentation-orientation.cjs"
       $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
     set_tests_properties(node-presentation-orientation-${PMJS_ORIENTATION_WINDOW}
@@ -632,13 +631,13 @@ if(BUILD_TESTING)
       "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;PMJS_WINDOW_SIZE=${PMJS_ORIENTATION_WINDOW}")
   endforeach()
   add_test(NAME node-presentation-orientation-816x624
-    COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+    COMMAND ${NODE_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/test/node-presentation-orientation.cjs"
     $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
   set_tests_properties(node-presentation-orientation-816x624 PROPERTIES ENVIRONMENT
     "LIBGL_ALWAYS_SOFTWARE=1;SDL_AUDIODRIVER=dummy;PMJS_TEST_GAME=816x624;PMJS_WINDOW_SIZE=816x624")
   foreach(PMJS_EFFECT_TEST node-effects node-mz-effects node-mz-effect-pixels)
-    add_test(NAME ${PMJS_EFFECT_TEST} COMMAND ${XVFB_RUN} -a ${NODE_EXECUTABLE}
+    add_test(NAME ${PMJS_EFFECT_TEST} COMMAND ${NODE_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/test/${PMJS_EFFECT_TEST}.cjs" $<TARGET_FILE:pmjs_native> "${CMAKE_CURRENT_BINARY_DIR}/test-assets")
     set_tests_properties(${PMJS_EFFECT_TEST} PROPERTIES
       RESOURCE_LOCK pmjs_effect_fixtures
@@ -676,5 +675,13 @@ if(BUILD_TESTING)
       endif()
     endforeach()
   endif()
+  # Graphics tests draw with SDL's offscreen driver on EGL: no display server, and no X11 (TuxTavern).
+  # With software rendering forced, Mesa lists only its software device, so device 0 is llvmpipe,
+  # as under Xvfb, on any machine.
+  get_property(pmjs_tests DIRECTORY PROPERTY TESTS)
+  set_property(TEST ${pmjs_tests} APPEND PROPERTY ENVIRONMENT
+    "SDL_VIDEODRIVER=offscreen;SDL_HINT_EGL_DEVICE=0;LIBGL_ALWAYS_SOFTWARE=1")
+  # Its game is 4:3 and must be letterboxed: the window Xvfb's screen gave it.
+  set_property(TEST node-video-texture APPEND PROPERTY ENVIRONMENT "PMJS_WINDOW_SIZE=1280x1024")
 endif()
 include(cmake/Install.cmake)

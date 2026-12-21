@@ -35,7 +35,7 @@ what `make` built, so give `MKXPZ` to `make` only.
 | `make install` | Install what was built |
 | `make uninstall` | Remove the install (give the same `PREFIX`) |
 | `make clean` | Delete the builds |
-| `make test` | Run every test suite (for developers; needs Xvfb) |
+| `make test` | Run every test suite (for developers) |
 
 ### Requirements
 

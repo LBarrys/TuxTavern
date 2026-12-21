@@ -13,7 +13,8 @@ subprojects into its source tree). `make install` installs what was built under
 their own path, so not a symlink; do not strip them: PMJS checks them against `build-info.json`, which
 its CMake install writes over everything installed before it, so the launcher's files go first).
 `DESTDIR` stages it for a package; `CMAKE_FLAGS` go to CMake. The build packages per distribution are
-in [Installing.md](Installing.md); the tests also need Xvfb (`xvfb xauth` on Debian).
+in [Installing.md](Installing.md). The native tests draw offscreen through EGL on Mesa's llvmpipe,
+with no display server.
 
 Alpine, as a package rebuilt and upgraded after each `git pull`: `doas sh tools/apk.sh` (installs
 `tuxtavern@busylinux`, signed with `/root/keys/local.rsa`, as BusyLinux's `update.sh` does). It installs
@@ -26,7 +27,7 @@ Node.js 18 (Ubuntu 24.04's) is the oldest tested; the suites run on 18 and 22. `
 ## Tests
 
 `make test` runs everything below. The `dev` preset (`pmjs/CMakePresets.json`, building in `build/dev`)
-builds with tests and turns compiler warnings into errors. Native tests need Xvfb.
+builds with tests and turns compiler warnings into errors.
 Where GitHub archive downloads are blocked (some proxies), give CMake the Effekseer source itself:
 clone it at the commit in `pmjs/tools/effekseer.lock.json`, apply `pmjs/third_party/effekseer-mz.patch`, and
 configure with `-DFETCHCONTENT_SOURCE_DIR_PMJS_EFFEKSEER=DIR` (or `-DPMJS_EFFEKSEER_ARCHIVE=FILE` for the tarball).

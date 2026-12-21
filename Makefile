@@ -72,7 +72,7 @@ install: all
 uninstall:
 	rm -rf "$(LIBDIR)" "$(DESTDIR)$(PREFIX)/bin/tt"
 
-# Every suite CLAUDE.md lists; native tests need Xvfb.
+# Every suite CLAUDE.md lists. Native tests draw offscreen (EGL, llvmpipe): no display server.
 test:
 	cd pmjs && cmake --preset dev && cmake --build --preset dev && ctest --preset dev
 	cd pmjs && npm ci && npm run lint && npm run licensing && npm test

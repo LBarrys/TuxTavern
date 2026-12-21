@@ -17,3 +17,10 @@ test('every test/node-*.cjs is registered with CTest or run by another test', ()
   });
   assert.deepEqual(unregistered, []);
 });
+
+// TuxTavern is Wayland-only: graphics tests draw offscreen through EGL, on llvmpipe, not on an X server.
+test('native tests run without a display server', () => {
+  const cmake = fs.readFileSync(path.join(__dirname, '../CMakeLists.txt'), 'utf8');
+  assert.doesNotMatch(cmake, /xvfb-run|XVFB_RUN/);
+  assert.match(cmake, /PROPERTY ENVIRONMENT\s+"SDL_VIDEODRIVER=offscreen;SDL_HINT_EGL_DEVICE=0;LIBGL_ALWAYS_SOFTWARE=1"/);
+});
