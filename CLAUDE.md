@@ -30,7 +30,10 @@ Runs Windows RPG Maker XP/VX/VX Ace/MV/MZ games natively on Linux (glibc or musl
   - `sh test/launcher/run.sh`, `busybox sh test/launcher/run.sh` and `dash test/launcher/run.sh` (launcher, `lib/`, `Makefile`)
   - `node --test test/*.test.cjs` (`apk.sh`, `REUSE.toml`)
   - in `pmjs/`: `npm test`, `npx eslint js runner tools test`; `ctest` (needs Xvfb)
-- `tt`, `pmjs/tools/pmjs.sh` and `tools/apk.sh` are POSIX sh: `shellcheck` clean, run under
+- `tt` is Node.js (18 or newer; CommonJS, Node's own modules only). It hands its process over to the
+  game (`process.execve`, through `/bin/sh` to raise the open-files limit) rather than run beside it;
+  Node before 22.15 has no `execve`, so there the game runs as its child.
+- `pmjs/tools/pmjs.sh` and `tools/apk.sh` are POSIX sh: `shellcheck` clean, run under
   bash, dash and BusyBox sh. The `Makefile` builds each engine with its own build system (pmjs/: CMake,
   mkxp-z/: Meson) and installs; its recipes are POSIX sh too.
 - MV/MZ: behave like NW.js (e.g. `require`/`process` in the page, no `module`/`exports`).

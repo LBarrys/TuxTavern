@@ -39,7 +39,7 @@ what `make` built, so give `MKXPZ` to `make` only.
 
 ### Requirements
 
-- Node.js 18 or newer (for MV and MZ, and for unpacking `.exe` games).
+- Node.js 18 or newer: `tt` itself, and MV and MZ games, run on it.
 - SDL2, EGL and OpenGL ES 3.0 or newer: any current Mesa or proprietary driver.
 - A Wayland compositor. There is no X11 support.
 - For mkxp-z: Meson 1.4 or newer. Where the distribution's is older, `pipx install meson`.

@@ -79,7 +79,7 @@ test:
 	node --test test/*.test.cjs
 	@for s in sh dash 'busybox sh'; do command -v $${s%% *} >/dev/null || continue; \
 		echo "== $$s"; $$s test/launcher/run.sh || exit 1; done
-	shellcheck tt pmjs/tools/pmjs.sh tools/apk.sh
+	shellcheck pmjs/tools/pmjs.sh tools/apk.sh
 
 clean:
 	rm -rf "$(BUILD)/pmjs" "$(BUILD)/mkxp-z"

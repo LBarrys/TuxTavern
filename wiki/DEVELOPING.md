@@ -19,7 +19,9 @@ Alpine, as a package rebuilt and upgraded after each `git pull`: `doas sh tools/
 `tuxtavern@busylinux`, signed with `/root/keys/local.rsa`, as BusyLinux's `update.sh` does). It installs
 its own list of build packages, and builds with `make install DESTDIR=... BUILD=...` outside the checkout.
 
-Node.js 18 (Ubuntu 24.04's) is the oldest tested; the suites run on 18 and 22.
+Node.js 18 (Ubuntu 24.04's) is the oldest tested; the suites run on 18 and 22. `tt` is a Node.js script
+(CommonJS, Node's own modules only). It hands its process over to the game with `process.execve`
+(Node 22.15 and 23.11 on); older Node runs the game as a child and passes on its exit status.
 
 ## Tests
 
@@ -36,7 +38,7 @@ node --test test/*.test.cjs
 sh test/launcher/run.sh
 busybox sh test/launcher/run.sh
 dash test/launcher/run.sh
-shellcheck tt pmjs/tools/pmjs.sh tools/apk.sh
+shellcheck pmjs/tools/pmjs.sh tools/apk.sh
 ```
 
 `mkxp-z/` is mkxp-z's `dev` branch at the commit in `mkxp-z/git-hash`, without `macos/`, `windows/`,

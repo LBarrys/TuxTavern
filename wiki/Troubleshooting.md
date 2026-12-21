@@ -8,7 +8,7 @@ started `tt` from.
 
 | Symptom | Fix |
 |---|---|
-| "needs node" | Install Node.js 18 or newer (MV/MZ, and packed `.exe` games) |
+| `tt: not found` or `env: node: not found` | Install Node.js 18 or newer: `tt` runs on it |
 | A plugin or script stops it, e.g. one that builds an HTML page | `TUXTAVERN_SKIP=PluginName tt GAME` leaves it out. Name several with commas |
 | XP/VX/VX Ace: one of TuxTavern's shims breaks it | `TUXTAVERN_RGSS_SKIP=name tt GAME` (names from `lib/rgss/`, without `.rb`) |
 | XP/VX/VX Ace isn't detected | TuxTavern was installed without mkxp-z: `make MKXPZ=system && doas make install`, or `doas sh tools/apk.sh -m` |

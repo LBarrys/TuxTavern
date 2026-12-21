@@ -1,59 +1,58 @@
-#!/bin/sh
-set -eu
+#!/usr/bin/env node
+'use strict';
+const childProcess = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
-VERSION=0.1.0
-self=$(readlink -f "$0")
-here=$(dirname "$self")
-# A source checkout keeps lib/ beside this script; an install puts it under share/.
-lib=$here/lib
-[ -d "$lib/rgss" ] || lib=$here/../share/tuxtavern
+const VERSION = '0.1.0';
+const self = fs.realpathSync(__filename);
+const here = path.dirname(self);
+// A source checkout keeps lib/ beside this script; an install puts it under share/.
+const lib = isDir(`${here}/lib/rgss`) ? `${here}/lib` : `${here}/../share/tuxtavern`;
+const env = process.env;
 
-die() { printf 'tt: %s\n' "$*" >&2; exit 1; }
-have() { command -v "$1" >/dev/null 2>&1; }
-# How to install package $1 with this system's package manager (the names asked for are the same
-# on Alpine, Debian, Fedora, Arch and openSUSE).
-pkg_cmd() {
-	for manager in 'apk add' 'apt-get install' 'dnf install' 'pacman -S' 'zypper install'; do
-		have "${manager%% *}" && { printf '%s %s' "$manager" "$1"; return; }
-	done
-	printf 'install %s' "$1"
+class Exit extends Error { constructor(code) { super('exit'); this.code = code; } }
+function die(message) { process.stderr.write(`tt: ${message}\n`); throw new Exit(1); }
+function warn(message) { process.stderr.write(`tt: ${message}\n`); }
+function stat(file) { try { return fs.statSync(file); } catch { return null; } }
+function isDir(file) { const s = stat(file); return !!s && s.isDirectory(); }
+function isFile(file) { const s = stat(file); return !!s && s.isFile(); }
+function read(file) { return fs.readFileSync(file, 'latin1'); }
+function lines(text) { return text.replace(/\r/g, '').split('\n'); }
+function executable(file) {
+  if (!isFile(file)) return false;
+  try { fs.accessSync(file, fs.constants.X_OK); return true; } catch { return false; }
 }
-# How to install TuxTavern's MV/MZ runtime from a checkout.
-pmjs_hint() { if have apk; then printf 'doas sh tools/apk.sh'; else printf 'make && doas make install'; fi; }
-# And mkxp-z, built the same way.
-mkxpz_hint() { if have apk; then printf 'doas sh tools/apk.sh -m'; else printf 'make MKXPZ=system && doas make install'; fi; }
-# An install keeps pmjs beside this script (in a checkout, pmjs/ is its source).
-pmjs=$here/pmjs
-{ [ -f "$pmjs" ] && [ -x "$pmjs" ]; } || pmjs=$(command -v pmjs 2>/dev/null || true)
-# And mkxp-z in lib/mkxp-z (make MKXPZ=...).
-mkxpz=
-for f in "$here"/../lib/mkxp-z/mkxp-z.*; do [ -f "$f" ] && [ -x "$f" ] && mkxpz=$(cd "${f%/*}" && pwd -P)/${f##*/}; done
-ci_glob() { printf '%s\n' "$1" | awk '{ for (i = 1; i <= length($0); i++) { c = substr($0, i, 1); u = toupper(c); l = tolower(c); printf "%s", (u != l ? "[" l u "]" : c) } }'; }
-find_ci() {
-	# shellcheck disable=SC2046
-	for f in "$game"/$(ci_glob "$1"); do
-		[ -e "$f" ] && { printf '%s\n' "${f#"$game"/}"; return 0; }
-	done
-	return 0
+function which(name) {
+  for (const dir of (env.PATH || '').split(':')) if (dir && executable(`${dir}/${name}`)) return `${dir}/${name}`;
+  return '';
 }
-game_mkxp() { find_ci mkxp.json; }
-has() { [ -n "$(find_ci "$1")" ]; }
-# A packed game's exe: Enigma Virtual Box, or NW.js with the game zipped onto its end.
-packed_exe() {
-	for f in "$game"/*.[eE][xX][eE]; do
-		[ -f "$f" ] || continue
-		if head -c 4096 "$f" | tr '\000' '\n' | grep -qF .enigma1; then packing='Enigma Virtual Box'
-		elif have node && [ "$(node "$lib/evb.js" --nwjs "$f" 2>/dev/null)" = yes ]; then packing='NW.js package'
-		else continue
-		fi
-		echo "$f"; return 0
-	done
-	return 1
+const json = JSON.stringify;
+// How to install TuxTavern's MV/MZ runtime from a checkout, and mkxp-z, built the same way.
+function pmjsHint() { return which('apk') ? 'doas sh tools/apk.sh' : 'make && doas make install'; }
+function mkxpzHint() { return which('apk') ? 'doas sh tools/apk.sh -m' : 'make MKXPZ=system && doas make install'; }
+
+// A path pattern under DIR (* and ? within one folder), any letter case, its matches in name order.
+function globCi(dir, pattern) {
+  let found = [''];
+  const parts = pattern.split('/');
+  parts.forEach((part, index) => {
+    const re = new RegExp('^' + part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
+    const last = index === parts.length - 1;
+    found = found.flatMap(prefix => {
+      let names;
+      try { names = fs.readdirSync(prefix ? `${dir}/${prefix}` : dir); } catch { return []; }
+      return names.filter(name => re.test(name) && (part[0] === '.' || name[0] !== '.'))
+        .map(name => prefix ? `${prefix}/${name}` : name)
+        .filter(name => (last ? stat(`${dir}/${name}`) : isDir(`${dir}/${name}`)));
+    });
+  });
+  return found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-usage() {
-	cat <<EOF
-Usage: tt [-T | -C | -i | -d] [GAME_DIR | GAME.exe]
+const USAGE = `Usage: tt [-T | -C | -i | -d] [GAME_DIR | GAME.exe]
        tt -e SAVE_FILE
 
 Runs a Windows RPG Maker XP/VX/VX Ace/MV/MZ game natively (default: the current directory).
@@ -62,7 +61,7 @@ Runs a Windows RPG Maker XP/VX/VX Ace/MV/MZ game natively (default: the current 
   -C, --no-cheat  turn off the F8 cheat menu (on by default)
   -i, --info      show what was detected
   -d, --desktop   add the game to the app launcher
-  -e, --edit-save open a save as JSON in \$EDITOR, write it back on exit
+  -e, --edit-save open a save as JSON in $EDITOR, write it back on exit
   -h, --help      show this help
   -V, --version   show the version
 
@@ -76,320 +75,353 @@ extra keys, e.g. wasd or w=up,e=ok,q=cancel; XP/VX/VX Ace: mkxp-z's F1), TUXTAVE
 (MV/MZ: a mod's files read instead of the game's, e.g. data:.json=.pack), TUXTAVERN_SAVE_DIRS
 (MV/MZ: other folders the game saves in, kept with its saves). Settings for one
 game go in its folder's tuxtavern.env, one NAME=value per line.
-EOF
+`;
+
+// Hands this process over to FILE, with the open-files limit raised to its maximum, as games open
+// many files. Node 18 to 22.14 has no execve: there FILE runs as a child, and its status is ours.
+function exec(file, args, options = {}) {
+  const argv = ['sh', '-c', 'ulimit -n "$(ulimit -H -n)" 2>/dev/null; exec "$@"', 'sh', file, ...args];
+  if (options.cwd) process.chdir(options.cwd);
+  if (!options.wait && typeof process.execve === 'function') process.execve('/bin/sh', argv, env);
+  const result = childProcess.spawnSync('/bin/sh', argv.slice(1), { stdio: options.stdio || 'inherit', env });
+  if (result.signal) process.kill(process.pid, result.signal);
+  return result.status;
 }
 
-mode=run test='' cheat=1 nocheat=''
-while [ $# -gt 0 ]; do
-	case $1 in
-	-T | --test) test=1 ;;
-	-C | --no-cheat) cheat='' ;;
-	-i | --info) mode=info ;;
-	-d | --desktop) mode=desktop ;;
-	-e | --edit-save) mode=edit-save ;;
-	-h | --help) usage; exit 0 ;;
-	-V | --version) echo "tt $VERSION"; exit 0 ;;
-	--) shift; break ;;
-	-*) die "unknown option $1 (see --help)" ;;
-	*) break ;;
-	esac
-	shift
-done
-[ $# -le 1 ] || die "expected one game path (see --help)"
-target=${1:-.}
-[ -e "$target" ] || die "no such file or directory: $target"
+async function main(argv) {
+  let mode = 'run', test = '', cheat = '1';
+  const args = [...argv];
+  while (args.length) {
+    const arg = args[0];
+    if (arg === '-T' || arg === '--test') test = '1';
+    else if (arg === '-C' || arg === '--no-cheat') cheat = '';
+    else if (arg === '-i' || arg === '--info') mode = 'info';
+    else if (arg === '-d' || arg === '--desktop') mode = 'desktop';
+    else if (arg === '-e' || arg === '--edit-save') mode = 'edit-save';
+    else if (arg === '-h' || arg === '--help') { process.stdout.write(USAGE); return 0; }
+    else if (arg === '-V' || arg === '--version') { console.log(`tt ${VERSION}`); return 0; }
+    else if (arg === '--') { args.shift(); break; }
+    else if (arg.startsWith('-')) die(`unknown option ${arg} (see --help)`);
+    else break;
+    args.shift();
+  }
+  if (args.length > 1) die('expected one game path (see --help)');
+  let target = args[0] || '.';
+  if (!stat(target)) die(`no such file or directory: ${target}`);
 
-if [ "$mode" = edit-save ]; then
-	[ -f "$target" ] || die "--edit-save takes a save file, e.g. www/save/file1.rpgsave or Save01.rvdata2"
-	have node || die "--edit-save needs node ($(pkg_cmd nodejs))"
-	tmp=$(mktemp -d)
-	trap 'rm -rf "$tmp"' EXIT INT TERM
-	node "$lib/savejson.js" decode "$target" "$tmp/save.json" || exit 1
-	cp "$tmp/save.json" "$tmp/before.json"
-	# shellcheck disable=SC2086
-	${EDITOR:-vi} "$tmp/save.json"
-	if cmp -s "$tmp/save.json" "$tmp/before.json"; then echo "Unchanged; nothing written."; exit 0; fi
-	if ! node "$lib/savejson.js" encode "$tmp/save.json" "$target"; then
-		cp "$tmp/save.json" "$target.json"
-		die "not written; your edit is kept in $target.json"
-	fi
-	echo "Wrote $target (the original is kept as $target.bak)"
-	exit 0
-fi
-[ -d "$target" ] || target=$(dirname "$target")
-game=$(cd "$target" && pwd -P)
-# The game folder's tuxtavern.env: NAME=value lines, read as data, not run. Only PMJS_*,
-# TUXTAVERN_* and SDL_* names; what the environment already sets wins.
-settings=$(find_ci tuxtavern.env)
-if [ -n "$settings" ] && [ -f "$game/$settings" ]; then
-	settings=$game/$settings
-	while IFS= read -r line || [ -n "$line" ]; do
-		line=$(printf %s "$line" | tr -d '\r')
-		case $line in '' | '#'*) continue ;; esac
-		name=${line%%=*}
-		case $name in
-		*[!A-Za-z0-9_]* | '') ;;
-		PMJS_* | TUXTAVERN_* | SDL_*)
-			[ "$name" != "$line" ] || { echo "tt: $settings: no '=' in: $line" >&2; continue; }
-			eval "given=\${$name+x}"
-			[ -n "$given" ] || export "$name=${line#*=}"
-			continue ;;
-		esac
-		echo "tt: $settings: only PMJS_*, TUXTAVERN_* and SDL_* are read, not: $line" >&2
-	done <"$settings"
-else
-	settings=
-fi
-nw=$(find_ci package.nw)
-[ -z "$nw" ] || [ ! -d "$game/$nw" ] || game=$(cd "$game/$nw" && pwd -P)
-data="${XDG_DATA_HOME:-$HOME/.local/share}/tuxtavern"
-id=$(printf %s "$game" | md5sum | cut -c1-12)
-unpacked="$data/unpacked/$id"
-rtp="$data/rtp"
+  if (mode === 'edit-save') return editSave(target);
+  if (!isDir(target)) target = path.dirname(target);
+  let game = fs.realpathSync(target);
+  const findCi = pattern => globCi(game, pattern)[0] || '';
+  const has = pattern => !!findCi(pattern);
 
-if has www/js/rpg_core.js || has js/rpg_core.js; then engine='mv'
-elif has js/rmmz_core.js; then engine='mz'
-elif has package.nw; then engine='nwjs-zip'
-elif has 'data/*.r?data*' || { has game.ini && has 'game.rgss*'; }; then engine='rgss'
-elif packed=$(packed_exe); then engine='evb'
-else engine=
-fi
+  // The game folder's tuxtavern.env: NAME=value lines, read as data, not run. Only PMJS_*,
+  // TUXTAVERN_* and SDL_* names; what the environment already sets wins.
+  let settings = findCi('tuxtavern.env');
+  if (settings && isFile(`${game}/${settings}`)) {
+    settings = `${game}/${settings}`;
+    for (const line of lines(read(settings))) {
+      if (line === '' || line.startsWith('#')) continue;
+      const name = line.split('=')[0];
+      if (/^(PMJS_|TUXTAVERN_|SDL_)[A-Za-z0-9_]*$/.test(name)) {
+        if (name === line) { warn(`${settings}: no '=' in: ${line}`); continue; }
+        if (!(name in env)) env[name] = line.slice(name.length + 1);
+        continue;
+      }
+      warn(`${settings}: only PMJS_*, TUXTAVERN_* and SDL_* are read, not: ${line}`);
+    }
+  } else settings = '';
+  const nw = findCi('package.nw');
+  if (nw && isDir(`${game}/${nw}`)) game = fs.realpathSync(`${game}/${nw}`);
+  const data = `${env.XDG_DATA_HOME || `${env.HOME}/.local/share`}/tuxtavern`;
+  const id = crypto.createHash('md5').update(game).digest('hex').slice(0, 12);
+  const unpacked = `${data}/unpacked/${id}`;
+  const rtp = `${data}/rtp`;
 
-# mkxp-z's own Ruby scripts (win32_wrap.rb and others), which lib/rgss/all.rb loads.
-mkxp_preload_dir() {
-	[ -n "$mkxpz" ] && [ -f "${mkxpz%/*}/scripts/preload/win32_wrap.rb" ] && echo "${mkxpz%/*}/scripts/preload"
+  // An install keeps pmjs beside this script (in a checkout, pmjs/ is its source), and mkxp-z in
+  // lib/mkxp-z (make MKXPZ=...).
+  const pmjs = executable(`${here}/pmjs`) ? `${here}/pmjs` : which('pmjs');
+  let mkxpz = '';
+  const mkxpzDir = `${here}/../lib/mkxp-z`;
+  for (const name of globCi(mkxpzDir, 'mkxp-z.*')) {
+    if (name.startsWith('mkxp-z.') && executable(`${mkxpzDir}/${name}`)) mkxpz = `${fs.realpathSync(mkxpzDir)}/${name}`;
+  }
+  // mkxp-z's own Ruby scripts (win32_wrap.rb and others), which lib/rgss/all.rb loads.
+  const preload = mkxpz && isFile(`${path.dirname(mkxpz)}/scripts/preload/win32_wrap.rb`) ? `${path.dirname(mkxpz)}/scripts/preload` : '';
+
+  // A packed game's exe: Enigma Virtual Box, or NW.js with the game zipped onto its end.
+  function packedExe() {
+    for (const name of fs.readdirSync(game).sort()) {
+      const file = `${game}/${name}`;
+      if (!/^[^.].*\.exe$/i.test(name) || !isFile(file)) continue;
+      const head = Buffer.alloc(4096);
+      const fd = fs.openSync(file, 'r');
+      const size = fs.readSync(fd, head, 0, 4096, 0);
+      fs.closeSync(fd);
+      if (head.subarray(0, size).includes('.enigma1')) return { file, packing: 'Enigma Virtual Box' };
+      try { if (require(`${lib}/evb.js`).isNwPackage(file)) return { file, packing: 'NW.js package' }; } catch {}
+    }
+    return null;
+  }
+
+  let engine = '', packed = null;
+  if (has('www/js/rpg_core.js') || has('js/rpg_core.js')) engine = 'mv';
+  else if (has('js/rmmz_core.js')) engine = 'mz';
+  else if (has('package.nw')) engine = 'nwjs-zip';
+  else if (has('data/*.r?data*') || (has('game.ini') && has('game.rgss*'))) engine = 'rgss';
+  else if ((packed = packedExe())) engine = 'evb';
+
+  function rtpNames() {
+    const ini = findCi('game.ini');
+    if (!ini) return [];
+    return lines(read(`${game}/${ini}`)).map(line => /^RTP[1-3]? *= *(.+)$/.exec(line)).filter(Boolean).map(m => m[1]);
+  }
+  // MV/MZ's gameTitle or XP/VX/VX Ace's Game.ini Title, else the folder name. Game.ini is often
+  // Shift-JIS, and names must be UTF-8, so only a plain ASCII title from there.
+  function gameTitle() {
+    let name = '';
+    if (engine === 'mv' || engine === 'mz') {
+      const system = findCi('www/data/System.json') || findCi('data/System.json');
+      if (system) name = (/"gameTitle" *: *"([^"\\\n]*)"/.exec(fs.readFileSync(`${game}/${system}`, 'utf8')) || [])[1] || '';
+    } else if (engine === 'rgss') {
+      const ini = findCi('game.ini');
+      const line = ini && lines(read(`${game}/${ini}`)).find(l => /^Title *= */.test(l));
+      if (line && /^[ -~]*$/.test(line)) name = line.replace(/^Title *= */, '');
+    }
+    return name || path.basename(game);
+  }
+  const gameMkxp = () => findCi('mkxp.json');
+
+  if (mode === 'info') {
+    console.log(`tt: ${VERSION}`);
+    console.log(`game:    ${game}`);
+    console.log(`engine:  ${engine || 'not recognized'}`);
+    if (settings) console.log(`settings: ${settings}`);
+    const core = findCi('www/js/rpg_core.js') || findCi('js/rpg_core.js') || findCi('js/rmmz_core.js');
+    if (core) {
+      for (const line of read(`${game}/${core}`).split('\n')) {
+        const m = /^Utils\.RPGMAKER_VERSION *= *.([0-9.]*)/.exec(line);
+        if (m) console.log(`version: ${m[1]}`);
+      }
+    }
+    if (engine === 'evb') console.log(`packed:  ${path.basename(packed.file)} (${packed.packing}), unpacked on first run to ${unpacked}`);
+    else if (engine === 'nwjs-zip') console.log(`packed:  ${findCi('package.nw')}, unpacked on first run to ${unpacked}`);
+    else if (engine === 'rgss') {
+      if (mkxpz) {
+        // The Makefile records the mkxp-z it built beside the preload scripts.
+        let built = '';
+        try { built = fs.readFileSync(`${preload || '/nonexistent'}/../../VERSION`, 'utf8').replace(/\n+$/, ''); } catch {}
+        console.log(`runtime: ${mkxpz}${built ? ` (${built})` : ''}`);
+      } else console.log(`runtime: mkxp-z not installed (${mkxpzHint()} in a TuxTavern checkout)`);
+      console.log(`config:  written by tt to ${data}/mkxp/${id}`);
+      if (gameMkxp()) console.log(`         merged with the game's ${gameMkxp()}`);
+      for (const name of rtpNames().map(n => n.trim())) {
+        console.log(isDir(`${rtp}/${name}`) ? `rtp:     ${name}, installed` : `rtp:     ${name}, not installed in ${rtp}/${name}`);
+      }
+    } else if (engine === 'mv' || engine === 'mz') {
+      if (pmjs) {
+        const result = childProcess.spawnSync(pmjs, ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+        const version = ((result.stdout || '') + (result.status === 0 ? '' : '\nversion unknown')).replace(/^\n+|\n+$/g, '');
+        console.log(`runtime: ${pmjs} (${version})`);
+      } else console.log(`runtime: pmjs not installed (${pmjsHint()} in a TuxTavern checkout)`);
+      const www = findCi('www');
+      const pixi = findCi(`${www ? `${www}/` : ''}js/libs/pixi.js`);
+      if (pixi) {
+        const text = read(`${game}/${pixi}`);
+        const v = (/pixi\.js - v([0-9][0-9.]*)/.exec(text.slice(0, 4096)) || /VERSION *= *["']([0-9][0-9.]*)/.exec(text) || [])[1];
+        console.log(`pixi:    ${v || 'unknown'}`);
+      }
+      const plugins = findCi(`${www ? `${www}/` : ''}js/plugins.js`);
+      if (plugins) {
+        const text = read(`${game}/${plugins}`);
+        console.log(`plugins: ${(text.match(/"status" *: *true/g) || []).length} of ${(text.match(/"status" *: *(true|false)/g) || []).length} on`);
+      }
+    }
+    return 0;
+  }
+
+  if (mode === 'desktop') {
+    if (!engine) die(`no RPG Maker XP/VX/VX Ace/MV/MZ game found in ${game}`);
+    const name = gameTitle();
+    const icon = findCi('www/icon/icon.png') || findCi('icon/icon.png');
+    const apps = `${env.XDG_DATA_HOME || `${env.HOME}/.local/share`}/applications`;
+    try { fs.mkdirSync(apps, { recursive: true }); } catch { die(`cannot create ${apps}`); }
+    // One Exec argument: quoted, its \ " ` $ escaped, then escaped again as a string.
+    const arg = s => `"${s.replace(/\\/g, '\\\\\\\\').replace(/["`$]/g, '\\\\$&').replace(/%/g, '%%')}"`;
+    const entry = `[Desktop Entry]\nType=Application\nName=${name.replace(/\\/g, '\\\\')}\nExec=${arg(self)} ${arg(game)}\n` +
+      (icon ? `Icon=${game}/${icon}\n` : '') + 'Categories=Game;\nTerminal=false\n';
+    const file = `${apps}/tuxtavern-${id}.desktop`;
+    try { fs.writeFileSync(file, entry); } catch { die(`cannot write ${file}`); }
+    console.log(`Added ${name} to the app launcher: ${file} (delete it to remove)`);
+    return 0;
+  }
+
+  if (!env.WAYLAND_DISPLAY) die('TuxTavern runs games on Wayland only, and WAYLAND_DISPLAY is not set');
+
+  // MV/MZ on PMJS. Saves go to the game's save folder, where NW.js keeps them; PMJS's asset
+  // cache to ours.
+  function runPmjs() {
+    if (!pmjs) die(`MV/MZ games need pmjs (${pmjsHint()} in a TuxTavern checkout)`);
+    if (test) warn('-T works for XP/VX/VX Ace games only');
+    const www = findCi('www');
+    const dir = www && isDir(`${game}/${www}/js`) ? `${game}/${www}` : game;
+    const cache = `${env.XDG_CACHE_HOME || `${env.HOME}/.cache`}/tuxtavern/pmjs/${id}`;
+    try { fs.mkdirSync(cache, { recursive: true }); } catch { die(`cannot create ${cache}`); }
+    fs.writeFileSync(`${cache}/config.json`, `{ "assetPreparation": { "cacheRoot": ${json(`${cache}/assets`)} }${virtualFiles()} }\n`);
+    const prepare = ['--game', dir, '--config', `${cache}/config.json`];
+    const skip = (env.TUXTAVERN_SKIP || '').split(/[,\s]+/).filter(Boolean).map(n => json(n)).join(', ');
+    let shots = env.TUXTAVERN_SCREENSHOTS || '';
+    if (shots === '1') shots = `${env.HOME}/Pictures`;
+    // The game folder's *.tuxtavern.js: for a packed game, the folder it was unpacked from. Their
+    // text goes into the adapter, as PMJS lets the game read only its own folder (www/ for MV).
+    const userDir = env.TUXTAVERN_GAME_DIR || game;
+    const user = globCi(userDir, '*.tuxtavern.js').map(name => `${userDir}/${name}`).filter(isFile).map(file => {
+      const text = fs.readFileSync(file, 'utf8').replace(/\r/g, '');
+      const source = text === '' ? [] : text.replace(/\n$/, '').split('\n');
+      return `{ file: ${json(file)}, source: "${source.map(l => l.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '\\n').join('')}" }`;
+    }).join(', ');
+    const keys = env.TUXTAVERN_KEYS || '';
+    if (cheat || skip || shots || user || keys) {
+      const adapter = pmjsAdapter({ skip, user, shots, keys, title: () => gameTitle().replace(/\//g, '_') });
+      try { fs.writeFileSync(`${cache}/tuxtavern.js`, adapter); } catch { die(`cannot write ${cache}/tuxtavern.js`); }
+      prepare.push('--adapter', `${cache}/tuxtavern.js`);
+    }
+    if (exec(pmjs, ['prepare', ...prepare], { wait: true, stdio: [0, 2, 2] }) !== 0) throw new Exit(1);
+    env.SDL_VIDEODRIVER = 'wayland';
+    return exec(pmjs, ['run', '--game', dir, '--save-root', `${dir}/save`]);
+  }
+
+  // The one PMJS adapter: the plugins to leave out (switched off before any loads; a name matches
+  // with or without its folder), the user's scripts, the cheat menu, F12 screenshots and keys.
+  function pmjsAdapter({ skip, user, shots, keys, title }) {
+    let out = '';
+    if (skip) out += `PMJS.phases.on("beforePlugins", "tuxtavern.skip", function () {\n\tvar skip = [${skip}];\n\t$plugins.forEach(function (p) {\n\t\tif (p.status && (skip.indexOf(p.name) >= 0 || skip.indexOf(p.name.split("/").pop()) >= 0)) {\n\t\t\tp.status = false;\n\t\t\tconsole.log("tt: TUXTAVERN_SKIP leaves out " + p.name);\n\t\t}\n\t});\n});\n`;
+    // User scripts run once the game's plugins have loaded, as plugin scripts do (global scope), and
+    // before the cheat menu hooks in, so they cannot undo it.
+    if (user) out += `PMJS.phases.on("afterGuestPlugins", "tuxtavern.user", function () {\n\t[${user}].forEach(function (u) {\n\t\ttry {\n\t\t\t(0, eval)(u.source + "\\n//# sourceURL=" + u.file);\n\t\t\tconsole.log("tt: " + u.file + " ran");\n\t\t} catch (e) {\n\t\t\tconsole.log("tt: " + u.file + " failed: " + (e && e.stack || e));\n\t\t}\n\t});\n});\n`;
+    if (cheat) out += pmjsInstall('cheats', 'editor', { editor: 'editor.js', cheats: 'pmjs-cheats.js' });
+    if (shots) out += pmjsInstall('screenshots', `${json(shots)}, ${json(title())}`, { shots: 'pmjs-screenshot.js' });
+    if (keys) out += pmjsInstall('keys', json(keys), { keys: 'pmjs-keys.js' });
+    return out;
+  }
+  // Adapter part PART: each NAME: FILE (in lib/) becomes var NAME, its module.exports; once the
+  // game's plugins have loaded, the last NAME's install(globalThis, ARGS) runs.
+  function pmjsInstall(part, partArgs, modules) {
+    let out = '(function () {\n', last = '';
+    for (const [name, file] of Object.entries(modules)) {
+      last = name;
+      out += `var ${name} = (function () { var module = { exports: {} };\n${fs.readFileSync(`${lib}/${file}`, 'utf8')}\nreturn module.exports; })();\n`;
+    }
+    return out + `PMJS.phases.on('afterGuestPlugins', 'tuxtavern.${part}', function () { ${last}.install(globalThis, ${partArgs}); });\n})();\n`;
+  }
+
+  // PMJS's virtualFiles, as a config member: TUXTAVERN_OVERRIDES (folder:.ext=.new,..., a mod's file
+  // read instead of the game's when present) and TUXTAVERN_SAVE_DIRS (folders kept with the saves).
+  function virtualFiles() {
+    const overrides = env.TUXTAVERN_OVERRIDES || '', saves = env.TUXTAVERN_SAVE_DIRS || '';
+    if (!overrides && !saves) return '';
+    const rules = new Map();
+    let bad = false;
+    for (const rule of overrides ? overrides.split(',') : []) {
+      const c = rule.indexOf(':'), e = rule.indexOf('=');
+      if (c < 0 || e < c + 3 || rule[c + 1] !== '.' || e === rule.length - 1) {
+        warn(`TUXTAVERN_OVERRIDES: cannot read ${rule} (use folder:.ext=.new, e.g. data:.json=.pack)`); bad = true; continue;
+      }
+      const dir = rule.slice(0, c);
+      if (!rules.has(dir)) rules.set(dir, []);
+      rules.get(dir).push(`${json(rule.slice(c + 1, e))}: ${json(rule.slice(e + 1))}`);
+    }
+    if (bad) throw new Exit(1);
+    const members = [];
+    if (rules.size) members.push(`"overrides": { ${[...rules].map(([dir, list]) => `${json(dir)}: { ${list.join(', ')} }`).join(', ')} }`);
+    if (saves) members.push(`"saveDirectories": [${saves.split(',').map(s => json(s)).join(', ')}]`);
+    return `, "virtualFiles": { ${members.join(', ')} }`;
+  }
+
+  if (engine === 'mv' || engine === 'mz') return runPmjs();
+  if (engine === 'nwjs-zip' || engine === 'evb') {
+    const file = engine === 'evb' ? packed.file : `${game}/${findCi('package.nw')}`;
+    const marker = stat(`${unpacked}/.tuxtavern-unpacked`);
+    if (!marker || stat(file).mtimeMs > marker.mtimeMs) {
+      try { fs.mkdirSync(unpacked, { recursive: true }); } catch { die(`cannot create ${unpacked}`); }
+      const evb = require(`${lib}/evb.js`);
+      const head = Buffer.alloc(2);
+      try { const fd = fs.openSync(file, 'r'); fs.readSync(fd, head, 0, 2, 0); fs.closeSync(fd); } catch {}
+      try {
+        await (head.toString('latin1') === 'PK' || evb.isNwPackage(file) ? evb.unzip(file, unpacked) : evb.unpack(file, unpacked));
+      } catch (e) { die(e.message); }
+      fs.writeFileSync(`${unpacked}/.tuxtavern-unpacked`, '');
+    }
+    env.TUXTAVERN_GAME_DIR = game;
+    return main([...(test ? ['--test'] : []), ...(cheat ? [] : ['--no-cheat']), unpacked]);
+  }
+  if (engine === 'rgss') {
+    if (!mkxpz) die(`XP/VX/VX Ace games need mkxp-z (${mkxpzHint()} in a TuxTavern checkout)`);
+    if (preload) env.TUXTAVERN_MKXPZ_PRELOAD = preload;
+    const scripts = (findCi('data/scripts.r*data*') || findCi('game.rgss*')).toLowerCase();
+    const rgss = /\.(rxdata|rgssad)$/.test(scripts) ? 1 : /\.(rvdata|rgss2a)$/.test(scripts) ? 2 : 3;
+    const conf = `${data}/mkxp/${id}`;
+    try { fs.mkdirSync(conf, { recursive: true }); } catch { die(`cannot create ${conf}`); }
+    const paths = [];
+    for (const name of rtpNames().join(' ').split(/\s+/).filter(Boolean)) {
+      if (isDir(`${rtp}/${name}`)) paths.push(json(`${rtp}/${name}`));
+      else warn(`the game names the ${name} RTP; if graphics or sounds are missing, extract it to ${rtp}/${name}`);
+    }
+    let stdlib = [];
+    if (preload && isDir(`${preload}/../../stdlib`)) stdlib = [json(fs.realpathSync(`${preload}/../../stdlib`))];
+    // Built with the system's Ruby (make MKXPZ=ruby): its library folders.
+    else if (preload && isFile(`${preload}/../../loadpath`)) {
+      stdlib = lines(fs.readFileSync(`${preload}/../../loadpath`, 'utf8')).map(l => l.trim()).filter(Boolean).map(l => json(l));
+    }
+    let keys = `"gameFolder": ${json(game)}, "preloadScript": [${json(`${lib}/rgss/all.rb`)}], "enableReset": false, "RTP": [${paths.join(', ')}], "rubyLoadpath": [${stdlib.join(', ')}]`;
+    if (env.TUXTAVERN_YJIT) {
+      keys += ', "YJITEnable": true';
+      const machine = os.machine ? os.machine() : childProcess.execFileSync('uname', ['-m'], { encoding: 'utf8' }).trim();
+      if (machine !== 'x86_64') warn(`TUXTAVERN_YJIT needs x86-64; mkxp-z's Ruby 3.1 has no YJIT on ${machine}`);
+    }
+    const own = gameMkxp();
+    const ownLines = own ? read(`${game}/${own}`).split('\n') : [];
+    const at = ownLines.findIndex(l => /^[ \t]*\{/.test(l));
+    if (at >= 0) {
+      const i = ownLines[at].indexOf('{') + 1;
+      // The game's file is kept byte for byte (latin1), so the keys go in as their UTF-8 bytes.
+      ownLines[at] = `${ownLines[at].slice(0, i)} ${Buffer.from(keys).toString('latin1')},${ownLines[at].slice(i)}`;
+      fs.writeFileSync(`${conf}/mkxp.json`, ownLines.join('\n').replace(/\n?$/, '\n'), 'latin1');
+      if (ownLines.some(l => !/^\s*\/\//.test(l) && l.includes('"preloadScript"'))) {
+        warn(`${own} sets its own preloadScript, so TuxTavern's fixes are left out`);
+      }
+    } else {
+      if (own) warn(`cannot read ${own}; its settings are left out`);
+      try { fs.writeFileSync(`${conf}/mkxp.json`, `{\n\t${keys}\n}\n`); } catch { die(`cannot write ${conf}/mkxp.json`); }
+    }
+    Object.assign(env, { SDL_VIDEODRIVER: 'wayland', SRCDIR: conf, TUXTAVERN_SHIM_DIR: `${lib}/rgss`, TUXTAVERN_RGSS_VERSION: String(rgss), TUXTAVERN_CHEAT: cheat });
+    return exec(mkxpz, test ? ['test'] : [], { cwd: conf });
+  }
+  die(`no RPG Maker XP/VX/VX Ace/MV/MZ game found in ${game}`);
 }
-rtp_names() {
-	ini=$(find_ci game.ini)
-	[ -z "$ini" ] || tr -d '\r' <"$game/$ini" | sed -n 's/^RTP[1-3]\{0,1\} *= *\(..*\)$/\1/p'
-}
-# MV/MZ's gameTitle or XP/VX/VX Ace's Game.ini Title, else the folder name. Game.ini is often
-# Shift-JIS, and names must be UTF-8, so only a plain ASCII title from there.
-game_title() {
-	name=
-	case $engine in
-	mv | mz)
-		system=$(find_ci www/data/System.json)
-		[ -n "$system" ] || system=$(find_ci data/System.json)
-		[ -z "$system" ] || name=$(sed -n 's/.*"gameTitle" *: *"\([^"\\]*\)".*/\1/p' "$game/$system" | head -n 1) ;;
-	rgss)
-		ini=$(find_ci game.ini)
-		[ -z "$ini" ] || name=$(tr -d '\r' <"$game/$ini" | sed -n 's/^Title *= *//p' | head -n 1 | LC_ALL=C grep -v '[^ -~]' || :) ;;
-	esac
-	[ -n "$name" ] || name=$(basename "$game")
-	printf '%s\n' "$name"
-}
-json() { printf '"%s"' "$(printf %s "$1" | sed 's/[\\"]/\\&/g')"; }
-# One Exec argument of a .desktop file: quoted, its \ " ` $ escaped, then escaped again as a string.
-desktop_arg() { printf '"%s"' "$(printf %s "$1" | sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\\\&/g' -e 's/%/%%/g')"; }
 
-case $mode in
-info)
-	echo "tt: $VERSION"
-	echo "game:    $game"
-	echo "engine:  ${engine:-not recognized}"
-	[ -z "$settings" ] || echo "settings: $settings"
-	core=$(find_ci www/js/rpg_core.js)
-	[ -n "$core" ] || core=$(find_ci js/rpg_core.js)
-	[ -n "$core" ] || core=$(find_ci js/rmmz_core.js)
-	[ -z "$core" ] || sed -n "s/^Utils\.RPGMAKER_VERSION *= *.\([0-9.]*\).*/version: \1/p" "$game/$core"
-	case $engine in
-	'') ;;
-	evb) echo "packed:  $(basename "$packed") ($(packed_exe >/dev/null; echo "$packing")), unpacked on first run to $unpacked" ;;
-	nwjs-zip) echo "packed:  $(find_ci package.nw), unpacked on first run to $unpacked" ;;
-	rgss)
-		if [ -n "$mkxpz" ]; then
-			# The Makefile records the mkxp-z it built beside the preload scripts.
-			built=$(cat "$(mkxp_preload_dir || echo /nonexistent)/../../VERSION" 2>/dev/null || true)
-			echo "runtime: $mkxpz${built:+ ($built)}"
-		else echo "runtime: mkxp-z not installed ($(mkxpz_hint) in a TuxTavern checkout)"
-		fi
-		echo "config:  written by tt to $data/mkxp/$id"
-		[ -z "$(game_mkxp)" ] || echo "         merged with the game's $(game_mkxp)"
-		rtp_names | while read -r name; do
-			if [ -d "$rtp/$name" ]; then echo "rtp:     $name, installed"; else echo "rtp:     $name, not installed in $rtp/$name"; fi
-		done ;;
-	mv | mz)
-		if [ -n "$pmjs" ]; then echo "runtime: $pmjs ($("$pmjs" --version 2>/dev/null || echo 'version unknown'))"
-		else echo "runtime: pmjs not installed ($(pmjs_hint) in a TuxTavern checkout)"
-		fi
-		www=$(find_ci www)
-		pixi=$(find_ci "${www:+$www/}js/libs/pixi.js")
-		if [ -n "$pixi" ]; then
-			v=$(head -c 4096 "$game/$pixi" | sed -n 's/.*pixi\.js - v\([0-9][0-9.]*\).*/\1/p' | head -n 1)
-			[ -n "$v" ] || v=$(grep -o "VERSION *= *[\"'][0-9][0-9.]*" "$game/$pixi" | head -n 1 | sed "s/.*[\"']//")
-			echo "pixi:    ${v:-unknown}"
-		fi
-		plugins=$(find_ci "${www:+$www/}js/plugins.js")
-		[ -z "$plugins" ] || echo "plugins: $(grep -o '"status" *: *true' "$game/$plugins" | wc -l | tr -d ' ') of $(grep -oE '"status" *: *(true|false)' "$game/$plugins" | wc -l | tr -d ' ') on" ;;
-	esac
-	exit 0 ;;
-desktop)
-	[ -n "$engine" ] || die "no RPG Maker XP/VX/VX Ace/MV/MZ game found in $game"
-	name=$(game_title)
-	icon=$(find_ci www/icon/icon.png)
-	[ -n "$icon" ] || icon=$(find_ci icon/icon.png)
-	apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-	mkdir -p "$apps" || die "cannot create $apps"
-	{
-		printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s %s\n' "$(printf %s "$name" | sed 's/\\/\\\\/g')" \
-			"$(desktop_arg "$self")" "$(desktop_arg "$game")"
-		[ -z "${icon:-}" ] || printf 'Icon=%s\n' "$game/$icon"
-		printf 'Categories=Game;\nTerminal=false\n'
-	} >"$apps/tuxtavern-$id.desktop" || die "cannot write $apps/tuxtavern-$id.desktop"
-	echo "Added $name to the app launcher: $apps/tuxtavern-$id.desktop (delete it to remove)"
-	exit 0 ;;
-esac
-
-[ -n "${WAYLAND_DISPLAY:-}" ] || die "TuxTavern runs games on Wayland only, and WAYLAND_DISPLAY is not set"
-# shellcheck disable=SC3045
-ulimit -n "$(ulimit -H -n)" 2>/dev/null || true
-
-# MV/MZ on PMJS. Saves go to the game's save folder, where NW.js keeps them; PMJS's asset
-# cache to ours.
-run_pmjs() {
-	[ -n "$pmjs" ] || die "MV/MZ games need pmjs ($(pmjs_hint) in a TuxTavern checkout)"
-	[ -z "$test" ] || echo "tt: -T works for XP/VX/VX Ace games only" >&2
-	dir=$game
-	www=$(find_ci www)
-	[ -z "$www" ] || [ ! -d "$game/$www/js" ] || dir="$game/$www"
-	cache="${XDG_CACHE_HOME:-$HOME/.cache}/tuxtavern/pmjs/$id"
-	mkdir -p "$cache" || die "cannot create $cache"
-	files=$(virtual_files) || exit 1
-	printf '{ "assetPreparation": { "cacheRoot": %s }%s }\n' "$(json "$cache/assets")" "$files" >"$cache/config.json"
-	set -- --game "$dir" --config "$cache/config.json"
-	skip=
-	for name in $(printf '%s' "${TUXTAVERN_SKIP:-}" | tr ',' ' '); do skip="$skip${skip:+, }$(json "$name")"; done
-	shots=${TUXTAVERN_SCREENSHOTS:-}
-	[ "$shots" != 1 ] || shots=$HOME/Pictures
-	# The game folder's *.tuxtavern.js: for a packed game, the folder it was unpacked from. Their
-	# text goes into the adapter, as PMJS lets the game read only its own folder (www/ for MV).
-	user=
-	for f in "${TUXTAVERN_GAME_DIR:-$game}"/$(ci_glob '*.tuxtavern.js'); do
-		[ -f "$f" ] && user="$user${user:+, }{ file: $(json "$f"), source: \"$(tr -d '\r' <"$f" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/$/\\n/' | tr -d '\n')\" }"
-	done
-	keys=${TUXTAVERN_KEYS:-}
-	if [ -n "$cheat$skip$shots$user$keys" ]; then
-		pmjs_adapter "$skip" >"$cache/tuxtavern.js" || die "cannot write $cache/tuxtavern.js"
-		set -- "$@" --adapter "$cache/tuxtavern.js"
-	fi
-	"$pmjs" prepare "$@" >&2 || exit 1
-	export SDL_VIDEODRIVER=wayland
-	exec "$pmjs" run --game "$dir" --save-root "$dir/save"
+// Opens a save as JSON in $EDITOR, and writes it back in the game's format if it changed.
+function editSave(target) {
+  if (!isFile(target)) die('--edit-save takes a save file, e.g. www/save/file1.rpgsave or Save01.rvdata2');
+  const savejson = require(`${lib}/savejson.js`);
+  const tmp = fs.mkdtempSync(`${os.tmpdir()}/tt-`);
+  try {
+    try { savejson.toJson(target, `${tmp}/save.json`); } catch (e) { die(e.message); }
+    const before = fs.readFileSync(`${tmp}/save.json`);
+    // $EDITOR may carry arguments (EDITOR="code -w"), so the shell splits it.
+    childProcess.spawnSync('/bin/sh', ['-c', '${EDITOR:-vi} "$1"', 'sh', `${tmp}/save.json`], { stdio: 'inherit', env });
+    if (fs.readFileSync(`${tmp}/save.json`).equals(before)) { console.log('Unchanged; nothing written.'); return 0; }
+    try { savejson.fromJson(`${tmp}/save.json`, target); } catch (e) {
+      warn(e.message);
+      fs.copyFileSync(`${tmp}/save.json`, `${target}.json`);
+      die(`not written; your edit is kept in ${target}.json`);
+    }
+    console.log(`Wrote ${target} (the original is kept as ${target}.bak)`);
+    return 0;
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
-# PMJS's virtualFiles, as a config member: TUXTAVERN_OVERRIDES (folder:.ext=.new,..., a mod's file
-# read instead of the game's when present) and TUXTAVERN_SAVE_DIRS (folders kept with the saves).
-virtual_files() {
-	[ -n "${TUXTAVERN_OVERRIDES:-}${TUXTAVERN_SAVE_DIRS:-}" ] || return 0
-	printf '%s\n%s\n' "${TUXTAVERN_OVERRIDES:-}" "${TUXTAVERN_SAVE_DIRS:-}" | awk '
-		function str(s) { gsub(/[\\"]/, "\\\\&", s); return "\"" s "\"" }
-		NR == 1 && $0 != "" {
-			n = split($0, rules, ",")
-			for (i = 1; i <= n; i++) {
-				r = rules[i]; c = index(r, ":"); e = index(r, "=")
-				if (!c || e < c + 3 || substr(r, c + 1, 1) != "." || e == length(r)) {
-					print "tt: TUXTAVERN_OVERRIDES: cannot read " r " (use folder:.ext=.new, e.g. data:.json=.pack)" >"/dev/stderr"; bad = 1; continue
-				}
-				dir = substr(r, 1, c - 1)
-				if (!(dir in seen)) { seen[dir] = 1; dirs[++count] = dir }
-				rule[dir] = rule[dir] (rule[dir] == "" ? "" : ", ") str(substr(r, c + 1, e - c - 1)) ": " str(substr(r, e + 1))
-			}
-		}
-		NR == 2 && $0 != "" {
-			n = split($0, list, ",")
-			for (i = 1; i <= n; i++) saves = saves (saves == "" ? "" : ", ") str(list[i])
-		}
-		END {
-			if (bad) exit 1
-			for (i = 1; i <= count; i++) over = over (i > 1 ? ", " : "") str(dirs[i]) ": { " rule[dirs[i]] " }"
-			out = (over == "" ? "" : "\"overrides\": { " over " }")
-			if (saves != "") out = out (out == "" ? "" : ", ") "\"saveDirectories\": [" saves "]"
-			printf ", \"virtualFiles\": { %s }", out
-		}'
-}
-
-# The one PMJS adapter: the plugins to leave out ($1, JSON strings), switched off before any
-# loads (a name matches with or without its folder), and the cheat menu.
-pmjs_adapter() {
-	# shellcheck disable=SC2016
-	[ -z "$1" ] || printf 'PMJS.phases.on("beforePlugins", "tuxtavern.skip", function () {\n\tvar skip = [%s];\n\t$plugins.forEach(function (p) {\n\t\tif (p.status && (skip.indexOf(p.name) >= 0 || skip.indexOf(p.name.split("/").pop()) >= 0)) {\n\t\t\tp.status = false;\n\t\t\tconsole.log("tt: TUXTAVERN_SKIP leaves out " + p.name);\n\t\t}\n\t});\n});\n' "$1"
-	# User scripts run once the game's plugins have loaded, as plugin scripts do (global scope), and
-	# before the cheat menu hooks in, so they cannot undo it.
-	# shellcheck disable=SC2016
-	[ -z "$user" ] || printf 'PMJS.phases.on("afterGuestPlugins", "tuxtavern.user", function () {\n\t[%s].forEach(function (u) {\n\t\ttry {\n\t\t\t(0, eval)(u.source + "\\n//# sourceURL=" + u.file);\n\t\t\tconsole.log("tt: " + u.file + " ran");\n\t\t} catch (e) {\n\t\t\tconsole.log("tt: " + u.file + " failed: " + (e && e.stack || e));\n\t\t}\n\t});\n});\n' "$user"
-	# The cheat menu (editor.js's model and the on-screen menu), TUXTAVERN_KEYS' extra key mappings,
-	# and F12 screenshots to $shots, named after the game.
-	[ -z "$cheat" ] || pmjs_install cheats editor editor=editor.js cheats=pmjs-cheats.js
-	[ -z "$shots" ] || pmjs_install screenshots "$(json "$shots"), $(json "$(game_title | tr '/' '_')")" shots=pmjs-screenshot.js
-	[ -z "$keys" ] || pmjs_install keys "$(json "$keys")" keys=pmjs-keys.js
-}
-
-# Adapter part ID: each NAME=FILE (in lib/) becomes var NAME, its module.exports; once the game's
-# plugins have loaded, the last NAME's install(globalThis, ARGS) runs.
-pmjs_install() {
-	part=$1 part_args=$2 part_last=
-	shift 2
-	printf '(function () {\n'
-	for m; do
-		part_last=${m%%=*}
-		printf 'var %s = (function () { var module = { exports: {} };\n' "$part_last"
-		cat "$lib/${m#*=}"
-		printf '\nreturn module.exports; })();\n'
-	done
-	printf "PMJS.phases.on('afterGuestPlugins', 'tuxtavern.%s', function () { %s.install(globalThis, %s); });\n})();\n" "$part" "$part_last" "$part_args"
-}
-
-case $engine in
-mv | mz) run_pmjs ;;
-nwjs-zip | evb)
-	have node || die "unpacking this game needs node ($(pkg_cmd nodejs))"
-	[ "$engine" = evb ] || packed="$game/$(find_ci package.nw)"
-	if [ ! -f "$unpacked/.tuxtavern-unpacked" ] || [ -n "$(find "$packed" -newer "$unpacked/.tuxtavern-unpacked")" ]; then
-		mkdir -p "$unpacked" || die "cannot create $unpacked"
-		node "$lib/evb.js" "$packed" "$unpacked" || exit 1
-		touch "$unpacked/.tuxtavern-unpacked"
-	fi
-	[ -n "$cheat" ] || nocheat=1
-	export TUXTAVERN_GAME_DIR="$game"
-	exec sh "$self" ${test:+--test} ${nocheat:+--no-cheat} "$unpacked" ;;
-rgss)
-	[ -n "$mkxpz" ] || die "XP/VX/VX Ace games need mkxp-z ($(mkxpz_hint) in a TuxTavern checkout)"
-	pre=$(mkxp_preload_dir || true)
-	[ -z "$pre" ] || export TUXTAVERN_MKXPZ_PRELOAD="$pre"
-	scripts=$(find_ci 'data/scripts.r*data*')
-	[ -n "$scripts" ] || scripts=$(find_ci 'game.rgss*')
-	case $(printf %s "$scripts" | tr '[:upper:]' '[:lower:]') in
-	*.rxdata | *.rgssad) rgss=1 ;; *.rvdata | *.rgss2a) rgss=2 ;; *) rgss=3 ;;
-	esac
-	conf="$data/mkxp/$id"
-	mkdir -p "$conf" || die "cannot create $conf"
-	paths=''
-	for name in $(rtp_names); do
-		if [ -d "$rtp/$name" ]; then paths="$paths${paths:+, }$(json "$rtp/$name")"
-		else echo "tt: the game names the $name RTP; if graphics or sounds are missing, extract it to $rtp/$name" >&2
-		fi
-	done
-	stdlib=''
-	[ -z "$pre" ] || [ ! -d "$pre/../../stdlib" ] || stdlib=$(json "$(cd "$pre/../../stdlib" && pwd -P)")
-	# Built with the system's Ruby (make MKXPZ=ruby): its library folders.
-	if [ -z "$stdlib" ] && [ -n "$pre" ] && [ -f "$pre/../../loadpath" ]; then
-		while read -r dir; do [ -z "$dir" ] || stdlib="$stdlib${stdlib:+, }$(json "$dir")"; done <"$pre/../../loadpath"
-	fi
-	keys="\"gameFolder\": $(json "$game"), \"preloadScript\": [$(json "$lib/rgss/all.rb")], \"enableReset\": false, \"RTP\": [$paths], \"rubyLoadpath\": [$stdlib]"
-	if [ -n "${TUXTAVERN_YJIT:-}" ]; then
-		keys="$keys, \"YJITEnable\": true"
-		[ "$(uname -m)" = x86_64 ] || echo "tt: TUXTAVERN_YJIT needs x86-64; mkxp-z's Ruby 3.1 has no YJIT on $(uname -m)" >&2
-	fi
-	own=$(game_mkxp)
-	if [ -n "$own" ] && K="$keys," awk '!done && /^[ \t]*\{/ { i = index($0, "{"); $0 = substr($0, 1, i) " " ENVIRON["K"] substr($0, i + 1); done = 1 } { print } END { exit !done }' "$game/$own" >"$conf/mkxp.json"; then
-		! grep -v '^[[:space:]]*//' "$game/$own" | grep -q '"preloadScript"' || echo "tt: $own sets its own preloadScript, so TuxTavern's fixes are left out" >&2
-	else
-		[ -z "$own" ] || echo "tt: cannot read $own; its settings are left out" >&2
-		printf '{\n\t%s\n}\n' "$keys" >"$conf/mkxp.json" || die "cannot write $conf/mkxp.json"
-	fi
-	cd "$conf"
-	export SDL_VIDEODRIVER=wayland SRCDIR="$conf" TUXTAVERN_SHIM_DIR="$lib/rgss" TUXTAVERN_RGSS_VERSION="$rgss" TUXTAVERN_CHEAT="$cheat"
-	if [ -n "$test" ]; then exec "$mkxpz" test; else exec "$mkxpz"; fi ;;
-*) die "no RPG Maker XP/VX/VX Ace/MV/MZ game found in $game" ;;
-esac
+main(process.argv.slice(2)).then(code => { process.exitCode = code || 0; }, e => {
+  if (e instanceof Exit) process.exitCode = e.code;
+  else { process.stderr.write(`tt: ${e && e.stack || e}\n`); process.exitCode = 1; }
+});
