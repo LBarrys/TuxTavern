@@ -64,17 +64,6 @@ Runs a Windows RPG Maker XP/VX/VX Ace/MV/MZ game natively (default: the current 
   -e, --edit-save open a save as JSON in $EDITOR, write it back on exit
   -h, --help      show this help
   -V, --version   show the version
-
-Games run on Wayland only. RTPs go in ~/.local/share/tuxtavern/rtp/ (XP: Standard;
-VX: RPGVX; VX Ace: RPGVXAce). Environment: TUXTAVERN_SKIP (plugins or scripts to leave out,
-e.g. ones that build HTML), TUXTAVERN_DUMP_SCRIPTS=DIR (XP/VX/VX Ace: write the game's
-scripts there), TUXTAVERN_RGSS_SKIP (shims to leave out), TUXTAVERN_YJIT=1
-(XP/VX/VX Ace: try Ruby's JIT compiler; experimental, x86-64 only), TUXTAVERN_SCREENSHOTS
-(MV/MZ: F12 saves a screenshot; 1 for ~/Pictures, or a folder), TUXTAVERN_KEYS (MV/MZ:
-extra keys, e.g. wasd or w=up,e=ok,q=cancel; XP/VX/VX Ace: mkxp-z's F1), TUXTAVERN_OVERRIDES
-(MV/MZ: a mod's files read instead of the game's, e.g. data:.json=.pack), TUXTAVERN_SAVE_DIRS
-(MV/MZ: other folders the game saves in, kept with its saves). Settings for one
-game go in its folder's tuxtavern.env, one NAME=value per line.
 `;
 
 // Hands this process over to FILE, with the open-files limit raised to its maximum, as games open
