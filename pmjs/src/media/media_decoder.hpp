@@ -80,6 +80,8 @@ class AudioDecoderSession {
 class VideoDecoderSession {
  public:
   explicit VideoDecoderSession(const std::filesystem::path& path, bool browserColor = false);
+  // Encoded bytes, for a page's blob: video (a game that decrypts its videos in script).
+  explicit VideoDecoderSession(std::vector<std::uint8_t> bytes, bool browserColor = false);
   ~VideoDecoderSession();
   VideoDecoderSession(const VideoDecoderSession&) = delete;
   VideoDecoderSession& operator=(const VideoDecoderSession&) = delete;

@@ -47,6 +47,7 @@ struct AsyncVideoLoad {
   napi_async_work work = nullptr;
   napi_deferred deferred = nullptr;
   std::filesystem::path path;
+  std::optional<std::vector<std::uint8_t>> bytes;  // a page's blob: video instead of a game file
   bool browserColor = false;
   std::unique_ptr<pmjs::VideoDecoderSession> video;
   std::unique_ptr<pmjs::AudioDecoderSession> audio;
@@ -57,7 +58,9 @@ struct AsyncVideoLoad {
 void executeVideoLoad(napi_env, void* opaque) noexcept {
   auto* load = static_cast<AsyncVideoLoad*>(opaque);
   try {
-    load->video = std::make_unique<pmjs::VideoDecoderSession>(load->path, load->browserColor);
+    load->video = load->bytes
+      ? std::make_unique<pmjs::VideoDecoderSession>(*load->bytes, load->browserColor)
+      : std::make_unique<pmjs::VideoDecoderSession>(load->path, load->browserColor);
     load->firstFrame = load->video->frame(0.0, &load->error);
     if (!load->firstFrame) {
       if (load->error.empty()) load->error = "video has no decodable first frame";
@@ -65,7 +68,9 @@ void executeVideoLoad(napi_env, void* opaque) noexcept {
       return;
     }
     try {
-      load->audio = std::make_unique<pmjs::AudioDecoderSession>(load->path);
+      load->audio = load->bytes
+        ? std::make_unique<pmjs::AudioDecoderSession>(std::move(*load->bytes))
+        : std::make_unique<pmjs::AudioDecoderSession>(load->path);
     } catch (...) {
     }
   } catch (const std::exception& error) {
@@ -260,14 +265,7 @@ napi_value loadAudioView(napi_env env, napi_callback_info info) try {
   napi_throw_error(env, nullptr, error.what()); return nullptr;
 }
 
-napi_value loadVideoAsync(napi_env env, napi_callback_info info) try {
-  auto args = arguments(env, info, 2);
-  State& value = host(env);
-  const auto path = value.vfs.resolve(asString(env, args.at(0)));
-  if (!path) throw std::runtime_error("video path is outside the game root");
-  auto load = std::make_unique<AsyncVideoLoad>();
-  load->path = *path;
-  load->browserColor = browserVideoColor(env, args);
+napi_value queueVideoLoad(napi_env env, std::unique_ptr<AsyncVideoLoad> load) {
   napi_value promise;
   check(env, napi_create_promise(env, &load->deferred, &promise),
         "cannot create video load promise");
@@ -283,6 +281,28 @@ napi_value loadVideoAsync(napi_env env, napi_callback_info info) try {
   }
   load.release();
   return promise;
+}
+
+napi_value loadVideoAsync(napi_env env, napi_callback_info info) try {
+  auto args = arguments(env, info, 2);
+  State& value = host(env);
+  const auto path = value.vfs.resolve(asString(env, args.at(0)));
+  if (!path) throw std::runtime_error("video path is outside the game root");
+  auto load = std::make_unique<AsyncVideoLoad>();
+  load->path = *path;
+  load->browserColor = browserVideoColor(env, args);
+  return queueVideoLoad(env, std::move(load));
+} catch (const std::exception& error) {
+  napi_throw_error(env, nullptr, error.what()); return nullptr;
+}
+
+napi_value loadVideoBytesAsync(napi_env env, napi_callback_info info) try {
+  auto args = arguments(env, info, 2);
+  auto load = std::make_unique<AsyncVideoLoad>();
+  load->bytes = audioBytes(env, args.at(0));
+  if (load->bytes->empty()) throw std::runtime_error("encoded video bytes are empty");
+  load->browserColor = browserVideoColor(env, args);
+  return queueVideoLoad(env, std::move(load));
 } catch (const std::exception& error) {
   napi_throw_error(env, nullptr, error.what()); return nullptr;
 }
@@ -660,6 +680,7 @@ void registerMediaBindings(napi_env env, napi_value exports) {
   method(env, media, "setMasterVolume", setMasterVolume);
   method(env, media, "loadVideo", loadVideo);
   method(env, media, "loadVideoAsync", loadVideoAsync);
+  method(env, media, "loadVideoBytesAsync", loadVideoBytesAsync);
   method(env, media, "updateVideo", updateVideo);
   method(env, media, "videoEnded", videoEnded);
   method(env, media, "videoCanvasImage", videoCanvasImage);

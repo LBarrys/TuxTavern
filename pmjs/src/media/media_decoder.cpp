@@ -450,6 +450,19 @@ struct VideoDecoderSession::Impl {
     std::string error;
     format = open(path, &error);
     if (!format) throw std::runtime_error(error);
+    initialize();
+  }
+
+  Impl(std::vector<std::uint8_t> bytes, bool browserColor)
+      : memory(std::make_unique<MemoryInput>(std::move(bytes))), browserColorEnabled(browserColor) {
+    std::string error;
+    format = open(memory->context, &error);
+    if (!format) throw std::runtime_error(error);
+    initialize();
+  }
+
+  void initialize() {
+    std::string error;
     auto opened = decoder(format.get(), AVMEDIA_TYPE_VIDEO, &error, std::min(2, av_cpu_count()));
     streamIndex = opened.first;
     codec = std::move(opened.second);
@@ -610,6 +623,7 @@ struct VideoDecoderSession::Impl {
     return output;
   }
 
+  std::unique_ptr<MemoryInput> memory;  // outlives format, which reads from it
   Format format{nullptr}; Codec codec{nullptr}; Packet packet{nullptr};
   struct RawFrame { double timestamp; Frame frame; };
   Frame decoded{nullptr}; Frame selected{nullptr};
@@ -630,6 +644,8 @@ struct VideoDecoderSession::Impl {
 
 VideoDecoderSession::VideoDecoderSession(const std::filesystem::path& path, bool browserColor)
     : impl_(std::make_unique<Impl>(path, browserColor)) {}
+VideoDecoderSession::VideoDecoderSession(std::vector<std::uint8_t> bytes, bool browserColor)
+    : impl_(std::make_unique<Impl>(std::move(bytes), browserColor)) {}
 VideoDecoderSession::~VideoDecoderSession() = default;
 const MediaInfo& VideoDecoderSession::info() const { return impl_->info; }
 VideoDecodeStats VideoDecoderSession::stats() const { return impl_->stats; }

@@ -152,12 +152,21 @@ VideoElement.prototype._loadNow = function(generation) {
   if (!source && this.children.length) source = this.children[0].src || '';
   if (!source) return;
   var loadPromise;
+  var colorProfile = PMJS.config && PMJS.config.videoColorProfile || 'chromium65';
   try {
-    var encoded = source.split('?')[0].replace(/%(?![0-9a-f]{2})/gi, '%25');
-    var path = decodeURIComponent(encoded).replace(/^file:\/\/\/game\//, '').replace(/^\.\//, '');
     this._loading = true;
-    loadPromise = NativeHost.media.loadVideoAsync(path,
-      PMJS.config && PMJS.config.videoColorProfile || 'chromium65');
+    if (typeof globalThis.pmjsIsObjectURL === 'function' && globalThis.pmjsIsObjectURL(source)) {
+      // A blob: video, such as one a game decrypts in script (Secret Dawn's Md_Decrypt).
+      var blob = globalThis.pmjsResolveObjectURL(source);
+      if (!blob) throw new Error('object URL is unavailable');
+      loadPromise = blob.arrayBuffer().then(function(buffer) {
+        return NativeHost.media.loadVideoBytesAsync(buffer, colorProfile);
+      });
+    } else {
+      var encoded = source.split('?')[0].replace(/%(?![0-9a-f]{2})/gi, '%25');
+      var path = decodeURIComponent(encoded).replace(/^file:\/\/\/game\//, '').replace(/^\.\//, '');
+      loadPromise = NativeHost.media.loadVideoAsync(path, colorProfile);
+    }
   } catch (error) {
     this._failLoad(generation, error);
     return;
