@@ -54,5 +54,9 @@
     globalThis.Main = StandInMain;
     globalThis.main = new StandInMain();
   }
+  // main.js also loads vorbisdecoder.js, whose Emscripten prologue declares a top-level `var key`:
+  // NW.js games have a global key (undefined). PMJS decodes Vorbis itself and never loads it, so
+  // Secret Dawn's EliMZ_ButtonCommonEvents, which logs `key` outside its loop, threw at the splash.
+  if (!('key' in globalThis)) globalThis.key = undefined;
   nativeBootPhase('rpg-core-loaded');
 })();

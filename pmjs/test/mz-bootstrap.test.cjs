@@ -56,6 +56,9 @@ test('MZ engine loader preserves the authored script order', () => {
   assert.equal(main.custom, true);
   assert.equal(typeof context.main.run, 'function', "main.js's global main exists too");
   assert.equal(loaded.length, 8, 'a stand-in Main loads no scripts again');
+  // vorbisdecoder.js, which main.js loads, declares a global key (Secret Dawn's EliMZ_ButtonCommonEvents).
+  assert.equal(vm.runInContext('typeof key', context), 'undefined');
+  assert.doesNotThrow(() => vm.runInContext('"key: " + key', context));
 });
 
 test('MZ plugins in a subfolder are reported loaded, under their file name', () => {
