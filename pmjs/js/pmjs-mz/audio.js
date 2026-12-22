@@ -90,12 +90,49 @@ Object.defineProperties(MzNativeWebAudio.prototype, {
       this._voice.applyParameters();
     },
     configurable: true
+  },
+  // MZ WebAudio's own fields, which plugins reach into: Secret Dawn's Md_EnhancedAudio changes a
+  // playing BGM/BGS pitch through _pitch and _sourceNodes, and times looping effects by _totalTime.
+  _pitch: {
+    get: function() { return this._voice.pitch; },
+    set: function(value) { this._voice.pitch = Number(value); },
+    configurable: true
+  },
+  _pan: {
+    get: function() { return this._voice.pan; },
+    set: function(value) { this._voice.pan = Number(value); },
+    configurable: true
+  },
+  _totalTime: {
+    get: function() { return this._voice.duration; },
+    configurable: true
+  },
+  _sourceNodes: {
+    get: function() {
+      if (!this._isPlaying || !this._isReady) return [];
+      var voice = this._voice;
+      return [{ playbackRate: {
+        get value() { return voice.pitch; },
+        setValueAtTime: function(value) {
+          voice.pitch = Number(value);
+          voice.applyParameters();
+        }
+      } }];
+    },
+    configurable: true
   }
 });
+
+// The native voice reports its own end, so there is no end timer to move.
+MzNativeWebAudio.prototype._removeEndTimer = function() {};
+MzNativeWebAudio.prototype._createEndTimer = function() {};
 
 MzNativeWebAudio.prototype.setValueAtTime = function(value) {
   this._voice.setAbsoluteGain(value);
 };
+
+// _gainNode.gain is the buffer itself; the volume or gain set that follows replaces any native ramp.
+MzNativeWebAudio.prototype.cancelScheduledValues = function() {};
 
 MzNativeWebAudio.prototype.linearRampToValueAtTime = function(value, endTime) {
   var duration = Math.max(0, Number(endTime - pmjsAudio.now()) || 0);

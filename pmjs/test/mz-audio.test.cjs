@@ -422,6 +422,31 @@ test('MZ retry releases the stale handle before reloading', () => {
   assert.equal(context.NativeHost.media.calls.plays, 2);
 });
 
+test('MZ buffers carry the WebAudio fields plugins reach into (Secret Dawn Md_EnhancedAudio, AudioSource)', () => {
+  const context = contextFor();
+  context.NativeHost.media.loadAudio = () => ({ handle: 33, duration: 9 });
+  const calls = context.NativeHost.media.calls;
+  const buffer = context.AudioManager.createBuffer('bgs/', 'Breathing1');
+  context.flushLoads();
+  assert.equal(buffer._totalTime, 9);
+  assert.deepEqual(Array.from(buffer._sourceNodes), [], 'no source nodes before playback');
+  buffer.play(true, 0);
+  const plays = calls.plays;
+  // Md_EnhancedAudio's changeBGSPitch, as the game writes it.
+  const b = buffer;
+  b._pitch = 150 / 100;
+  for (const s of b._sourceNodes) s.playbackRate.setValueAtTime(b._pitch, context.WebAudio._context.currentTime);
+  b._startTime = context.WebAudio._context.currentTime - b.seek() / b._pitch;
+  b._removeEndTimer(); b._createEndTimer();
+  assert.equal(calls.parameters.at(-1)[2], 1.5, 'the playing voice takes the new pitch');
+  assert.equal(calls.plays, plays, 'without restarting');
+  assert.equal(buffer.pitch, 1.5);
+  // AudioSource's updateParameters.
+  buffer._gainNode.gain.cancelScheduledValues(0);
+  buffer.stop();
+  assert.deepEqual(Array.from(buffer._sourceNodes), []);
+});
+
 test('MZ clear releases state back to stock defaults', () => {
   const context = contextFor({ encrypted: true, requestStatus: 400 });
   context.NativeHost.media.loadAudio = () => ({ handle: 33, duration: 9 });
