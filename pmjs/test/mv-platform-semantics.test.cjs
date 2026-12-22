@@ -1508,6 +1508,15 @@ function mvBoot(main) {
   return context;
 }
 
+test('window.onload runs before load listeners, as main.js set it first in NW.js (NymPri MEO_Html)', () => {
+  const events = [];
+  const context = mvBoot(window => { window.onload = function() { events.push('onload'); }; });
+  context.window.dispatchEvent = event => { if (event.type === 'load') events.push('listener'); };
+  context.pmjsMvLoadEntrypoint();
+  context.pmjsMvStart();
+  assert.deepEqual(events, ['onload', 'listener']);
+});
+
 test('a plugin wrapping window.onload before main.js still runs, as DKTools in Karryn\'s Prison', () => {
   const events = [];
   // main.js, as RPG Maker MV ships it, runs after the plugins in PMJS.

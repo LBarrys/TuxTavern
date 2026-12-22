@@ -23,13 +23,16 @@
     }
   }
 
+  // In NW.js main.js sets window.onload before any plugin adds a load listener, so it runs first:
+  // the game has its canvas (GameCanvas) by the time the plugins' listeners run (Nymphomania
+  // Priestess's MEO_Html sizes its overlay from it; TuxTavern).
   function dispatchWindowLoad() {
     globalThis.pmjsPrepareRpgMakerBoot();
-    if (typeof window.dispatchEvent === 'function') {
-      window.dispatchEvent({ type: 'load', target: window });
-    }
     if (typeof window.onload === 'function') {
       window.onload();
+    }
+    if (typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent({ type: 'load', target: window });
     }
   }
 
