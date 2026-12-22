@@ -41,7 +41,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = outputArgument ? path.resolve(outputArgument) : null;
 const supportedEngines = {
   mv: { profile: 'mv', pixiMajor: 4, bootstrap: 'js/pmjs-mv/bootstrap.js', pluginAdapters: true },
-  mz: { profile: 'mz', pixiMajor: 5, bootstrap: 'js/pmjs-mz/bootstrap.js', pluginAdapters: false },
+  // MZ ships Pixi 5; Secret Dawn's developer moved it to Pixi 6, whose API MZ uses the same way.
+  mz: { profile: 'mz', pixiMajor: 5, pixiMajors: [5, 6], bootstrap: 'js/pmjs-mz/bootstrap.js', pluginAdapters: false },
   'mv-pixi7': { profile: 'mv-pixi7', pixiMajor: 7, bootstrap: 'js/pmjs-mv/bootstrap.js', pluginAdapters: true },
 };
 
@@ -159,8 +160,9 @@ function resolveCapabilityManifest(manifest, manifestPath) {
     throw new Error(`detected ${inspection.engine.toUpperCase()} but could not determine Pixi version from ${inspection.pixiPath}`);
   }
   const detectedPixiMajor = Number.parseInt(inspection.pixiVersion, 10);
-  if (detectedPixiMajor !== engine.pixiMajor) {
-    throw new Error(`engine ${inspection.engine} requires Pixi ${engine.pixiMajor}.x; detected ${inspection.pixiVersion}`);
+  const pixiMajors = engine.pixiMajors || [engine.pixiMajor];
+  if (!pixiMajors.includes(detectedPixiMajor)) {
+    throw new Error(`engine ${inspection.engine} requires Pixi ${pixiMajors.map(major => major + '.x').join(' or ')}; detected ${inspection.pixiVersion}`);
   }
   if (engineKey === 'mv' && !inspection.pixiTilemapPath) {
     throw new Error('detected MV but could not find pixi-tilemap.js');

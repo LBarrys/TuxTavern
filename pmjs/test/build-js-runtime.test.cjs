@@ -393,12 +393,15 @@ test('MV and MZ profiles compose only the shared input bridge', () => {
   }
 });
 
-test('MZ composition requires Pixi 5 and rejects MV plugin adapters', () => {
+test('MZ composition requires Pixi 5 or 6 and rejects MV plugin adapters', () => {
   const root = temporaryDirectory('pmjs-mz-version-');
   const game = writeMzGame(root, { pixiVersion: '4.8.9' });
   assert.throws(() => childProcess.execFileSync(process.execPath,
     [tool, '--game', game, '--output', path.join(root, 'out.js')]),
-  /engine mz requires Pixi 5\.x; detected 4\.8\.9/);
+  /engine mz requires Pixi 5\.x or 6\.x; detected 4\.8\.9/);
+  // Secret Dawn's developer moved MZ to Pixi 6.
+  fs.writeFileSync(path.join(game, 'js', 'libs', 'pixi.js'), "PIXI.VERSION = '6.0.4';\n");
+  childProcess.execFileSync(process.execPath, [tool, '--game', game, '--output', path.join(root, 'out.js')]);
 
   fs.writeFileSync(path.join(game, 'js', 'libs', 'pixi.js'), "PIXI.VERSION = '5.3.12';\n");
   const manifest = path.join(root, 'manifest.json');
