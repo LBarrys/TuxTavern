@@ -833,6 +833,16 @@ test('audio view registrations and counts clear after installation failure or ca
   }
 });
 
+test('System.json read as a browser reads it, after a byte order mark (Secret Dawn)', async () => {
+  const f = encryptedFixture();
+  const system = path.join(f.gameRoot, 'data/System.json');
+  fs.writeFileSync(system, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), fs.readFileSync(system)]));
+  f.native.media = { installAudioViews(entries) { return entries.length; } };
+  const result = await prepareAssets(f);
+  assert.equal(result.error, undefined);
+  assert.equal(result.audioViews, 1, 'the encrypted audio is prepared with the key from System.json');
+});
+
 test('audio view preparation retains a mapping when a plaintext original takes precedence', async () => {
   const f = encryptedFixture();
   fs.rmSync(path.join(f.gameRoot, 'img'), { recursive: true });

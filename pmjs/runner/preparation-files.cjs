@@ -134,7 +134,7 @@ async function preparationFiles(directory, verifyHashes = false) {
     if (reused) { value = cached.json; checksum = cached.hash; ++stats.jsonReuses; }
     else {
       const bytes = await fsp.readFile(file);
-      value = JSON.parse(bytes); checksum = digest(bytes); ++stats.jsonReads;
+      value = parseGameJson(bytes); checksum = digest(bytes); ++stats.jsonReads;
     }
     if (!await validate(value, reused)) return null;
     const after = await fsp.lstat(file, { bigint: true });
@@ -155,4 +155,12 @@ async function preparationFiles(directory, verifyHashes = false) {
   return { hash, inspect, writeVerified, validatedJson, save, stats };
 }
 
-module.exports = { preparationFiles, writeJson, fileIdentity };
+// A game's JSON as a browser reads it: the text decoder drops a UTF-8 byte order mark (Secret
+// Dawn's data/System.json starts with one; TuxTavern).
+function parseGameJson(bytes) {
+  const text = Buffer.isBuffer(bytes) ? bytes.toString('utf8') : String(bytes);
+  return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+}
+
+module.exports = { preparationFiles, writeJson, fileIdentity, parseGameJson };
+

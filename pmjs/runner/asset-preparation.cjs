@@ -5,7 +5,7 @@ const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { performance } = require('node:perf_hooks');
-const { preparationFiles, writeJson, fileIdentity } = require('./preparation-files.cjs');
+const { preparationFiles, writeJson, fileIdentity, parseGameJson } = require('./preparation-files.cjs');
 const { acquireLock, createLease, retainLeases } = require('./preparation-lifetime.cjs');
 const { catalogInvalidator, readCatalog, publishCatalog, retainedCatalogKeys, previousGenerations } = require('./preparation-catalog.cjs');
 const { yedSideviewFrames } = require('./yed-sideview-recipes.cjs');
@@ -72,7 +72,7 @@ async function encryptionSettings(native, gameRoot) {
         throw new Error('encryption settings changed while reading');
       sourceIdentity = current;
     }
-    const system = JSON.parse(data);
+    const system = parseGameJson(data);
     return { images: system.hasEncryptedImages === true, audio: system.hasEncryptedAudio === true,
       key: /^[a-f0-9]{32}$/i.test(system.encryptionKey) ? Buffer.from(system.encryptionKey, 'hex') : null,
       hash: crypto.createHash('sha256').update(data).digest('hex'), sourceIdentity };

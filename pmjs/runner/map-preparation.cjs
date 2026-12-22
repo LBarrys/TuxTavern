@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const vm = require('node:vm');
 const { performance } = require('node:perf_hooks');
 const { acquireLock, createLease, retainLeases } = require('./preparation-lifetime.cjs');
-const { preparationFiles, writeJson } = require('./preparation-files.cjs');
+const { preparationFiles, writeJson, parseGameJson } = require('./preparation-files.cjs');
 const { resolveFileOverride } = require('./file-overrides.cjs');
 const { catalogInvalidator, readCatalog, publishCatalog, checksum, retainedCatalogKeys, previousGenerations } = require('./preparation-catalog.cjs');
 const { COMPILER_VERSION, mapContract, geometryEstimate, engineTilemap, compileRpgMap, compileTiledMap } = require('./map-demand.cjs');
@@ -107,7 +107,7 @@ function gameInputs(native, virtualFiles, verifyHashes = false) {
     const cached = parsedInputs.get(file);
     if (!verifyHashes && sourceIdentity && cached && cached.dependency.sourceIdentity === sourceIdentity)
       return { value: cached.value, dependency: { ...cached.dependency, logical } };
-    const { bytes, dependency } = readResolved(logical), value = JSON.parse(bytes);
+    const { bytes, dependency } = readResolved(logical), value = parseGameJson(bytes);
     if (!verifyHashes) {
       // Shared between maps, so frozen: one map's merge must not change the next one's tileset.
       const pending = [value];
@@ -263,7 +263,7 @@ async function prepareMaps({ gameRoot, cacheRoot, native, width = 816, height = 
     report('discover', '', 0, 0);
     const game = gameInputs(native, virtualFiles, verifyHashes), mz = game.exists('js/rmmz_core.js');
     const systemInput = game.read('data/System.json'), sheetsInput = game.read('data/Tilesets.json');
-    const system = JSON.parse(systemInput.bytes), sheets = JSON.parse(sheetsInput.bytes);
+    const system = parseGameJson(systemInput.bytes), sheets = parseGameJson(sheetsInput.bytes);
     const contract = await engineContract(game, mz);
     const sharedDependencies = [...contract.dependencies, systemInput.dependency, sheetsInput.dependency];
     const data = game.directory('data').filter(file => /^Map\d+\.json$/i.test(file)).sort();
@@ -346,10 +346,10 @@ async function prepareMaps({ gameRoot, cacheRoot, native, width = 816, height = 
         }
         if (!demand) {
           const input = game.read('data/'+filename);
-          const map = JSON.parse(input.bytes);
+          const map = parseGameJson(input.bytes);
           dependencies = [input.dependency];
           if (tiled) {
-            const tiledInput = game.read(tiledFile), resolved = await resolveTiled(game, JSON.parse(tiledInput.bytes));
+            const tiledInput = game.read(tiledFile), resolved = await resolveTiled(game, parseGameJson(tiledInput.bytes));
             dependencies.push(tiledInput.dependency, ...resolved.dependencies);
             compile = () => compileTiledMap(resolved.map);
             visualContract = () => resolved.map;
