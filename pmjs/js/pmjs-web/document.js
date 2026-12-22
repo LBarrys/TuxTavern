@@ -265,3 +265,21 @@ documentTarget.activeElement = documentTarget.body;
   'focus', 'blur'].forEach(function(name) {
   CanvasElement.prototype[name] = GenericElement.prototype[name];
 });
+
+// Browsers, and so NW.js, expose an element with an id as a global of that name (named access on
+// Window), below every real global: Nymphomania Priestess's MEO_Html sizes its overlay from
+// GameCanvas, MV's canvas (TuxTavern). Only names nothing else defines reach the document.
+(function() {
+  var parent = Object.getPrototypeOf(globalThis);
+  function named(name) {
+    return typeof name === 'string' && name ? documentTarget.getElementById(name) : null;
+  }
+  Object.setPrototypeOf(globalThis, new Proxy(parent, {
+    has: function(target, name) { return Reflect.has(target, name) || named(name) !== null; },
+    get: function(target, name, receiver) {
+      if (Reflect.has(target, name)) return Reflect.get(target, name, receiver);
+      var element = named(name);
+      return element === null ? undefined : element;
+    }
+  }));
+})();

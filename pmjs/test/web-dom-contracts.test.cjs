@@ -84,6 +84,22 @@ test('element and document searches visit descendants in tree order', () => {
   assert.deepEqual(Array.from(parent.getElementsByTagName('*')), [child]);
   assert.equal(parent.getElementsByTagName('input').item(1), null);
 });
+test('an element with an id is a global of that name, below real globals (NymPri MEO_Html)', () => {
+  const { c } = setup();
+  assert.equal(vm.runInContext('typeof GameCanvas', c), 'undefined');
+  const canvas = c.document.createElement('canvas'); canvas.id = 'GameCanvas';
+  c.document.body.appendChild(canvas);
+  assert.equal(vm.runInContext('GameCanvas', c), canvas, 'an unqualified name finds it');
+  assert.equal(vm.runInContext('window.GameCanvas', c), canvas);
+  assert.equal(vm.runInContext('"GameCanvas" in window', c), true);
+  const shadowed = c.document.createElement('div'); shadowed.id = 'document';
+  c.document.body.appendChild(shadowed);
+  assert.equal(vm.runInContext('document', c), c.document, 'a real global wins');
+  vm.runInContext('var GameCanvas = 7', c);
+  assert.equal(vm.runInContext('GameCanvas', c), 7, 'and so does a declaration');
+  const detached = c.document.createElement('div'); detached.id = 'nowhere';
+  assert.equal(vm.runInContext('typeof nowhere', c), 'undefined', 'only elements in the document');
+});
 test('ID lookup includes the document root and follows document order', () => {
   const { c } = setup();
   c.document.documentElement.id = 'root';
