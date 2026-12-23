@@ -139,6 +139,39 @@ test('MZ plugin and boot lifecycle runs synchronously without main.js or Effekse
   ]);
 });
 
+test('MZ runs window.onload and load listeners after the plugins, before Scene_Boot (Secret Dawn Md_Core, Md_CursorControl)', () => {
+  const events = [];
+  const listeners = [];
+  const window = {
+    onload: null,
+    addEventListener(type, listener) { if (type === 'load') listeners.push(listener); },
+    dispatchEvent(event) { listeners.forEach(listener => listener(event)); return true; },
+  };
+  const context = vm.createContext({
+    console: { log() {}, warn() {}, error() {} }, globalThis: null, window,
+    NativeHost: { runtime: { loadScript(script) {
+      if (script === 'js/plugins.js') context.$plugins = [{ name: 'Md_Core', status: true, parameters: {} }];
+      if (script === 'js/plugins/Md_Core.js') {
+        window.onload = function() { events.push('onload'); };
+        window.addEventListener('load', event => events.push('listener ' + event.type));
+      }
+    } } },
+    PluginManager: { _scripts: [], setParameters() {} },
+    Utils: { extractFileName: name => name },
+    SceneManager: { run(scene) { events.push(scene.name); } },
+    Scene_Boot: function Scene_Boot() {},
+    nativeBootPhase() {},
+  });
+  context.globalThis = context;
+  for (const module of ['js/pmjs-rpgmaker/lifecycle.js', 'js/pmjs-core/methods.js',
+    'js/pmjs-rpgmaker/plugins.js', 'js/pmjs-core/config.js', 'js/pmjs-core/optimizations.js',
+    'js/pmjs-rpgmaker/bootstrap.js', 'js/pmjs-mz/plugin-loader.js', 'js/pmjs-mz/boot.js']) runModule(context, module);
+  context.pmjsMzLoadPluginManifest();
+  context.pmjsMzInitializePlugins();
+  context.pmjsMzStart();
+  assert.deepEqual(events, ['onload', 'listener load', 'Scene_Boot']);
+});
+
 for (const failure of ['loaded', 'afterGuestPlugins', 'method', 'beforeBoot']) {
   test('MZ boot propagates an unexpected ' + failure + ' installer failure', () => {
     const events = [], target = { run() { return 'authored'; } };
