@@ -620,6 +620,31 @@ napi_value setWindowTitle(napi_env env, napi_callback_info info) try {
   return nullptr;
 }
 
+// setCursor("pointer" | "none" | ...) or setCursor({ width, height, hotX, hotY, data: RGBA bytes }).
+napi_value setCursor(napi_env env, napi_callback_info info) try {
+  auto args = arguments(env, info, 1);
+  napi_valuetype type;
+  check(env, napi_typeof(env, args.at(0), &type), "invalid cursor");
+  if (type == napi_string) return boolean(env, host(env).platform.setCursor(asString(env, args[0])));
+  if (type != napi_object) throw std::invalid_argument("a cursor is a keyword or an image");
+  const int width = asInt32(env, property(env, args[0], "width"));
+  const int height = asInt32(env, property(env, args[0], "height"));
+  napi_typedarray_type arrayType;
+  std::size_t length = 0, offset = 0;
+  void* data = nullptr;
+  napi_value buffer;
+  check(env, napi_get_typedarray_info(env, property(env, args[0], "data"), &arrayType, &length, &data, &buffer, &offset),
+    "cursor data must be a typed array");
+  if ((arrayType != napi_uint8_array && arrayType != napi_uint8_clamped_array) || !data ||
+      width <= 0 || height <= 0 || length != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4)
+    throw std::invalid_argument("cursor data must hold width * height RGBA pixels");
+  return boolean(env, host(env).platform.setCursorImage(static_cast<const std::uint8_t*>(data), width, height,
+    asInt32(env, property(env, args[0], "hotX")), asInt32(env, property(env, args[0], "hotY"))));
+} catch (const std::exception& error) {
+  napi_throw_type_error(env, nullptr, error.what());
+  return nullptr;
+}
+
 napi_value setFullscreen(napi_env env, napi_callback_info info) try {
   auto args = arguments(env, info, 1);
   host(env).platform.setFullscreen(asBoolean(env, args.at(0)));
@@ -765,6 +790,7 @@ void registerRuntimeBindings(napi_env env, napi_value exports) {
   method(env, runtime, "screens", screens);
   method(env, runtime, "clipboardText", clipboardText);
   method(env, runtime, "setWindowTitle", setWindowTitle);
+  method(env, runtime, "setCursor", setCursor);
   method(env, runtime, "setFullscreen", setFullscreen);
   method(env, runtime, "isFullscreen", isFullscreen);
   method(env, runtime, "openExternal", openExternal);

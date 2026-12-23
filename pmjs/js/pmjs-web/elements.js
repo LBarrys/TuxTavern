@@ -63,6 +63,7 @@ CSSStyleDeclaration.prototype.removeProperty = function(name) {
   return previous;
 };
 Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', {
+  configurable: true, // cursor.js extends it
   get: function() {
     return Object.keys(this).map(function(name) {
       return name.replace(/[A-Z]/g, function(letter) { return '-' + letter.toLowerCase(); }) + ': ' + this[name] + ';';

@@ -6,6 +6,7 @@
 #include <vector>
 
 struct SDL_Window;
+struct SDL_Cursor;
 struct _SDL_GameController;
 using SDL_GameController = _SDL_GameController;
 using SDL_GLContext = void*;
@@ -56,6 +57,11 @@ class Platform {
   bool windowClosePending() const;
   void interceptWindowClose(bool enabled) { interceptWindowClose_ = enabled; }
   void setWindowTitle(const std::string& title);
+  // The pointer as CSS sets it: a system cursor by keyword ("pointer", "text"...; others are the arrow),
+  // "none" to hide it, or a straight-alpha RGBA image of at most 128x128. False when the video
+  // backend has no cursors (offscreen).
+  bool setCursor(const std::string& keyword);
+  bool setCursorImage(const std::uint8_t* rgba, int width, int height, int hotX, int hotY);
   void setFullscreen(bool enabled);
   bool fullscreen() const;
   void finishLogicStep();
@@ -73,6 +79,8 @@ class Platform {
   void recomputeLegacyInput();
   std::vector<WindowEvent> windowEvents_;
   SDL_Window* window_ = nullptr;
+  SDL_Cursor* cursor_ = nullptr;
+  bool useCursor(SDL_Cursor* cursor);
   SDL_GLContext context_ = nullptr;
   std::vector<SDL_GameController*> controllers_;
   std::uint16_t down_ = 0;

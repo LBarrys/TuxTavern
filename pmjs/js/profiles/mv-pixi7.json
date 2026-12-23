@@ -27,6 +27,7 @@
     "js/pmjs-web/svg.js",
     "js/pmjs-web/image-element.js",
     "js/pmjs-web/document.js",
+    "js/pmjs-web/cursor.js",
     "js/pmjs-web/script-loader.js",
     "js/pmjs-web/requests.js",
     "js/pmjs-web/workers.js",

@@ -483,6 +483,7 @@ Platform::Platform(int width, int height, std::string title) {
 
 Platform::~Platform() {
   for (auto* controller : controllers_) if (controller) SDL_GameControllerClose(controller);
+  if (cursor_) SDL_FreeCursor(cursor_);
   if (context_) SDL_GL_DeleteContext(context_);
   if (window_) SDL_DestroyWindow(window_);
   SDL_Quit();
@@ -840,6 +841,49 @@ void Platform::setWindowTitle(const std::string& title) {
   if (window_) {
     SDL_SetWindowTitle(window_, title.c_str());
   }
+}
+
+bool Platform::useCursor(SDL_Cursor* cursor) {
+  if (!cursor) return false;
+  SDL_SetCursor(cursor);
+  if (cursor_) SDL_FreeCursor(cursor_);
+  cursor_ = cursor;
+  SDL_ShowCursor(SDL_ENABLE);
+  return true;
+}
+
+bool Platform::setCursor(const std::string& keyword) {
+  if (keyword == "none") return SDL_ShowCursor(SDL_DISABLE) >= 0;
+  static const std::pair<const char*, SDL_SystemCursor> cursors[] = {
+    {"pointer", SDL_SYSTEM_CURSOR_HAND}, {"text", SDL_SYSTEM_CURSOR_IBEAM},
+    {"vertical-text", SDL_SYSTEM_CURSOR_IBEAM}, {"wait", SDL_SYSTEM_CURSOR_WAIT},
+    {"progress", SDL_SYSTEM_CURSOR_WAITARROW}, {"crosshair", SDL_SYSTEM_CURSOR_CROSSHAIR},
+    {"move", SDL_SYSTEM_CURSOR_SIZEALL}, {"all-scroll", SDL_SYSTEM_CURSOR_SIZEALL},
+    {"not-allowed", SDL_SYSTEM_CURSOR_NO}, {"no-drop", SDL_SYSTEM_CURSOR_NO},
+    {"ns-resize", SDL_SYSTEM_CURSOR_SIZENS}, {"n-resize", SDL_SYSTEM_CURSOR_SIZENS},
+    {"s-resize", SDL_SYSTEM_CURSOR_SIZENS}, {"row-resize", SDL_SYSTEM_CURSOR_SIZENS},
+    {"ew-resize", SDL_SYSTEM_CURSOR_SIZEWE}, {"e-resize", SDL_SYSTEM_CURSOR_SIZEWE},
+    {"w-resize", SDL_SYSTEM_CURSOR_SIZEWE}, {"col-resize", SDL_SYSTEM_CURSOR_SIZEWE},
+    {"nwse-resize", SDL_SYSTEM_CURSOR_SIZENWSE}, {"nw-resize", SDL_SYSTEM_CURSOR_SIZENWSE},
+    {"se-resize", SDL_SYSTEM_CURSOR_SIZENWSE}, {"nesw-resize", SDL_SYSTEM_CURSOR_SIZENESW},
+    {"ne-resize", SDL_SYSTEM_CURSOR_SIZENESW}, {"sw-resize", SDL_SYSTEM_CURSOR_SIZENESW},
+  };
+  SDL_SystemCursor id = SDL_SYSTEM_CURSOR_ARROW;
+  for (const auto& [name, cursor] : cursors) if (keyword == name) id = cursor;
+  return useCursor(SDL_CreateSystemCursor(id));
+}
+
+bool Platform::setCursorImage(const std::uint8_t* rgba, int width, int height, int hotX, int hotY) {
+  if (!rgba || width <= 0 || height <= 0 || width > 128 || height > 128)
+    throw std::invalid_argument("cursor images are 1 to 128 pixels wide and high");
+  hotX = std::clamp(hotX, 0, width - 1);
+  hotY = std::clamp(hotY, 0, height - 1);
+  SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(const_cast<std::uint8_t*>(rgba),
+    width, height, 32, width * 4, SDL_PIXELFORMAT_RGBA32);
+  if (!surface) return false;
+  SDL_Cursor* cursor = SDL_CreateColorCursor(surface, hotX, hotY);
+  SDL_FreeSurface(surface);
+  return useCursor(cursor);
 }
 
 void Platform::printGraphicsDiagnostics() const {

@@ -73,3 +73,15 @@ If an entry made by an old version stops working, run `tt --desktop GAME` again:
 The game's own keys, as on Windows (arrows, Enter/Z/Space, Escape/X, Shift). Controllers work in MV
 and MZ. F8 opens the cheat menu. For extra keys see `TUXTAVERN_KEYS` in [Settings](Settings.md); in
 XP/VX/VX Ace, mkxp-z's F1 menu rebinds keys.
+
+## Mouse cursor
+
+MV and MZ games that set their own mouse pointer show it, as in NW.js:
+
+| The game asks for | You see |
+|---|---|
+| An image (`url(...)`, up to 128x128) | That image |
+| A missing image, or one over 128 pixels | The next choice in its list, or the arrow |
+| `none` | No pointer |
+| `pointer`, `text`, `wait`, `crosshair`, `move`, `not-allowed`, resize names | The system's matching pointer |
+| Anything else | The arrow |
