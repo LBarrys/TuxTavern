@@ -112,7 +112,8 @@ function pageHeaderMatches(header, page, size) {
   return header.length >= 24 && header.subarray(0, 8).equals(PNG) &&
     header.readUInt32BE(16) === page.width && header.readUInt32BE(20) === page.height;
 }
-async function decryptFile(file, output, key, extension, files, sourceSize) {
+// The decrypted first 16 bytes of an RPG Maker encrypted file, checked against its extension.
+async function decryptedPrefix(file, key, extension) {
   const handle = await fsp.open(file, 'r');
   const prefix = Buffer.alloc(32);
   try { if ((await handle.read(prefix, 0, 32, 0)).bytesRead !== 32) throw new Error('encrypted asset is truncated'); }
@@ -121,6 +122,10 @@ async function decryptFile(file, output, key, extension, files, sourceSize) {
   const body = prefix.subarray(16);
   for (let i = 0; i < 16; ++i) body[i] ^= key[i];
   if (!mediaHeader(body, extension)) throw new Error('decrypted media signature does not match encryption settings');
+  return body;
+}
+async function decryptFile(file, output, key, extension, files, sourceSize) {
+  const body = await decryptedPrefix(file, key, extension);
   async function* chunks() {
     yield body;
     yield* fs.createReadStream(file, { start: 32 });
@@ -534,6 +539,9 @@ async function prepareAssets({ gameRoot, cacheRoot, recipes = [], native, onProg
         if (encrypted && !audioView && fs.existsSync(path.join(gameRoot, logicalSource))) throw new Error('plaintext source path already exists');
         const file = sourceFile(native, gameRoot, source);
         if (audioView) {
+          // A failure recorded here, not at install, lets the catalog be kept: Secret Dawn's audio
+          // carries its own encryption ("ART ENCRYPTER100"), which the game decrypts itself.
+          await decryptedPrefix(file, settings.key, extension);
           const size = (await fsp.stat(file)).size;
           result.audioViewEntries.push({ source, logicalSource, key: settings.key.toString('hex') });
           result.sourceBytes += size;

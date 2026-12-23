@@ -790,6 +790,28 @@ for (const engine of ['MV', 'MZ']) test(engine + ' audio views prepare without m
   assert.equal(installed.at(-1).length, 0);
 });
 
+test('audio in its own encryption is a recorded failure, so the catalog is kept (Secret Dawn "ART ENCRYPTER100")', async () => {
+  const f = encryptedFixture('MZ');
+  fs.rmSync(path.join(f.gameRoot, 'img'), { recursive: true });
+  const foreign = path.join(f.gameRoot, 'audio/bgm/own.ogg_');
+  fs.writeFileSync(foreign, Buffer.concat([Buffer.from('ART\0ENCRYPTER100FREE\0VERSION\0\0\0\0'), Buffer.alloc(64)]));
+  // As the native installer: only files with RPG Maker's header become views.
+  const header = Buffer.from('5250474d560000000003010000000000', 'hex');
+  f.native.media = { installAudioViews(entries) {
+    return entries.filter(e => fs.readFileSync(path.join(f.gameRoot, e.source)).subarray(0, 16).equals(header)).length;
+  } };
+  f.native.assets.installPreparedCatalog = entries => entries.length;
+  f.native.assets.installDerivedCatalog = () => {};
+  const cold = await prepareAssets(f);
+  assert.deepEqual([cold.audioViews, cold.failedFiles, cold.installFailures], [1, 1, 0]);
+  const warm = await prepareAssets(f);
+  assert.equal(warm.catalogStatus, 'hit', 'a second launch reuses the catalog');
+  assert.equal(warm.audioViews, 1);
+  fs.writeFileSync(foreign, Buffer.concat([header, Buffer.alloc(64)]));
+  const changed = await prepareAssets(f);
+  assert.equal(changed.catalogStatus, 'failed-source-changed');
+});
+
 for (const engine of ['MV', 'MZ']) test(engine + ' default audio views replace materialized audio while retaining prepared images', async () => {
   const f = encryptedFixture(engine);
   const legacy = await prepareAssets(f);
