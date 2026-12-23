@@ -11,36 +11,45 @@ bool browserVideoColor(napi_env env, const std::vector<napi_value>& args) {
   throw std::runtime_error("unknown video color profile: " + profile);
 }
 
-std::vector<std::uint8_t> audioBytes(napi_env env, napi_value value) {
+std::vector<std::uint8_t> encodedBytes(napi_env env, napi_value value, const std::string& kind,
+                                       std::size_t limit, const char* limitText) {
   bool isArrayBuffer = false;
   check(env, napi_is_arraybuffer(env, value, &isArrayBuffer),
-        "cannot inspect encoded audio bytes");
+        ("cannot inspect encoded " + kind + " bytes").c_str());
   void* data = nullptr;
   std::size_t size = 0;
   if (isArrayBuffer) {
     check(env, napi_get_arraybuffer_info(env, value, &data, &size),
-          "cannot read encoded audio ArrayBuffer");
+          ("cannot read encoded " + kind + " ArrayBuffer").c_str());
   } else {
     bool isTypedArray = false;
     check(env, napi_is_typedarray(env, value, &isTypedArray),
-          "cannot inspect encoded audio bytes");
-    if (!isTypedArray) throw std::runtime_error("encoded audio must be an ArrayBuffer or Uint8Array");
+          ("cannot inspect encoded " + kind + " bytes").c_str());
+    if (!isTypedArray) throw std::runtime_error("encoded " + kind + " must be an ArrayBuffer or Uint8Array");
     napi_typedarray_type type;
     napi_value arrayBuffer;
     std::size_t offset = 0;
     check(env, napi_get_typedarray_info(env, value, &type, &size, &data,
                                        &arrayBuffer, &offset),
-          "cannot read encoded audio Uint8Array");
+          ("cannot read encoded " + kind + " Uint8Array").c_str());
     if (type != napi_uint8_array && type != napi_uint8_clamped_array) {
-      throw std::runtime_error("encoded audio must be an ArrayBuffer or Uint8Array");
+      throw std::runtime_error("encoded " + kind + " must be an ArrayBuffer or Uint8Array");
     }
   }
-  constexpr std::size_t maxEncodedAudioBytes = 64U * 1024U * 1024U;
-  if (size == 0 || size > maxEncodedAudioBytes) {
-    throw std::runtime_error("encoded audio exceeds the 64 MiB limit or is empty");
+  if (size == 0 || size > limit) {
+    throw std::runtime_error("encoded " + kind + " exceeds the " + limitText + " limit or is empty");
   }
   const auto* begin = static_cast<const std::uint8_t*>(data);
   return std::vector<std::uint8_t>(begin, begin + size);
+}
+
+std::vector<std::uint8_t> audioBytes(napi_env env, napi_value value) {
+  return encodedBytes(env, value, "audio", 64U * 1024U * 1024U, "64 MiB");
+}
+
+// Secret Dawn's largest decrypted video is 67 MiB; file-backed videos have no limit at all.
+std::vector<std::uint8_t> videoBytes(napi_env env, napi_value value) {
+  return encodedBytes(env, value, "video", std::size_t{1} << 30, "1 GiB");
 }
 
 struct AsyncVideoLoad {
@@ -299,8 +308,7 @@ napi_value loadVideoAsync(napi_env env, napi_callback_info info) try {
 napi_value loadVideoBytesAsync(napi_env env, napi_callback_info info) try {
   auto args = arguments(env, info, 2);
   auto load = std::make_unique<AsyncVideoLoad>();
-  load->bytes = audioBytes(env, args.at(0));
-  if (load->bytes->empty()) throw std::runtime_error("encoded video bytes are empty");
+  load->bytes = videoBytes(env, args.at(0));
   load->browserColor = browserVideoColor(env, args);
   return queueVideoLoad(env, std::move(load));
 } catch (const std::exception& error) {

@@ -24,6 +24,9 @@ async function main() {
   }
   await assert.rejects(native.media.loadVideoBytesAsync(new Uint8Array([1, 2, 3, 4]).buffer));
   assert.throws(() => native.media.loadVideoBytesAsync(new ArrayBuffer(0)), /empty/);
+  // Secret Dawn's pdance0 is 67 MiB: larger than the audio byte limit, so it must reach the decoder.
+  const large = native.media.loadVideoBytesAsync(new ArrayBuffer(65 * 1024 * 1024));
+  await assert.rejects(large, error => !/limit/.test(error.message));
   console.log('[pmjs-node-video-bytes] ready');
 }
 
