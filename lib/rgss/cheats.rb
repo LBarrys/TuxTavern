@@ -2,7 +2,7 @@ module RpgmCheats
   SPEEDS = [0.5, 1, 2, 3, 4].freeze
 
   class << self
-    attr_accessor :spots, :open
+    attr_accessor :spots, :open, :last_pages
 
     def rgss
       v = ENV['TUXTAVERN_RGSS_VERSION'].to_i
@@ -260,8 +260,9 @@ module RpgmCheats
   class Menu
     ROW = 26
 
+    # The menu opens where it was last closed: its pages and highlighted rows.
     def initialize
-      @pages = [[:main, 0, 0]]
+      @pages = (RpgmCheats.last_pages || [[:main, 0, 0]]).map(&:dup)
       @note = ''
       @query = {}
     end
@@ -392,6 +393,7 @@ module RpgmCheats
         break unless handle
       end
     ensure
+      RpgmCheats.last_pages = @pages.map(&:dup) unless @pages.empty?
       Input.text_input = false if @typing
       @sprite.bitmap.dispose if @sprite && @sprite.bitmap
       @sprite.dispose if @sprite
@@ -402,13 +404,15 @@ module RpgmCheats
       return false if Input.trigger?(RpgmCheats.key(:F8))
       return typing if @typing
       if Input.trigger?(RpgmCheats.key(:B))
+        return false if @pages.size == 1
         @pages.pop
         @rows = nil
         @note = ''
-        return !@pages.empty?
+        return true
       end
       name, at, top = @pages.last
       list = rows
+      at = [[at, list.size - 1].min, 0].max
       at = (at + 1) % list.size if Input.repeat?(RpgmCheats.key(:DOWN)) && !list.empty?
       at = (at - 1) % list.size if Input.repeat?(RpgmCheats.key(:UP)) && !list.empty?
       fit = (Graphics.height - 3 * ROW) / ROW

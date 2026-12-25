@@ -84,7 +84,12 @@ const texts = () => (sprite() ? sprite().bitmap.texts : []);
 const current = () => (sprite().bitmap.rows.find(([y]) => y === sprite().bitmap.at) || [])[1];
 const to = label => { for (let i = 0; i < 50 && current() !== label; i++) frame('down'); };
 const type = text => { for (const key of text) keys.forEach(f => f({ key })); };
-const f8 = (repeat = false) => { keys.forEach(f => f({ key: 'F8', keyCode: 119, repeat })); frame(); };
+// The menu reopens where it was left (cheats-extra-test.js checks that); these checks start on its main page.
+const f8 = (repeat = false) => {
+  keys.forEach(f => f({ key: 'F8', keyCode: 119, repeat }));
+  frame();
+  while (menu.open && !(texts()[0] || '').startsWith('Cheats')) frame('cancel');
+};
 
 // Karryn's Prison's YEP_KeyboardConfig swaps in the saved key map after plugins load.
 w.Input.keyMapper = { 13: 'ok' };

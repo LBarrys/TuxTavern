@@ -13,7 +13,12 @@ Turn it off for a game with `tt --no-cheat GAME`.
 | Left / Right | Change a number or a setting |
 | Shift + Left / Right | Change ten times as fast |
 | Enter | Toggle, run, or open a page |
-| Escape | Back, or close |
+| L | Lock or unlock the highlighted value, or pin a game option (MV/MZ) |
+| Typing, on a list's Search row | Narrow the list by name, or find an exact value |
+| Escape | Back, or close (on the main page) |
+
+The menu opens again on the page and row where you left it, also after the game is restarted (MV/MZ;
+in XP/VX/VX Ace until the game is closed).
 
 ## Every game
 
@@ -33,7 +38,23 @@ Turn it off for a game with `tt --no-cheat GAME`.
 | Switches, Variables | Set the game's switches and variables by name |
 | Teleport | Jump to any map and position |
 
+## More in MV and MZ
+
+| Page or row | Effect |
+|---|---|
+| Locks (press L on Gold, an item, a switch or a variable) | The value stays put: the game can't change it, and you still can from the menu. The row says `(locked)` |
+| Party > a member | God mode, level, EXP, HP, MP, TP, class and each stat; Heal |
+| Party > a member > Skills, States | Teach or forget skills; add or remove states |
+| Enemies (in battle) | Each enemy's HP, MP and stats; defeat one |
+| Start a battle | Fight any troop, from the map. You can escape, and losing doesn't end the game |
+| Quick save | Five slots of their own, apart from the game's save slots. Save and load from the map, outside battle |
+| Game options | Always dash, command remember, touch UI (MZ) and the volumes. Press L to pin one: it is set back to your value each time the game starts |
+| Message history | The last 300 messages, newest first, with the speaker (MZ). Enter shows a whole message |
+
 ## What is kept
 
-Cheat settings that should last (god mode, no clip, speeds, no random battles) are stored in the save, on the player, and come back when you load it. They use the same names as rpgm, so saves made
+Cheat settings that should last (god mode, no clip, speeds, no random battles, locks) are stored in the save, on the player, and come back when you load it. They use the same names as rpgm, so saves made
 with rpgm keep theirs. Numbers you set (gold, items, levels) are simply part of the game state.
+
+Kept in the game's own storage (MV/MZ), apart from its saves: quick save slots, pinned options, saved
+teleport spots and where the menu was left. The message history lasts until the game is closed.

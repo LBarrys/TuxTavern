@@ -174,7 +174,9 @@ load File.expand_path('../../lib/rgss/ruby18.rb', __dir__)
 load File.expand_path('../../lib/rgss/cheats.rb', __dir__)
 C = RpgmCheats
 
+# Each check starts on the main page; the menu would otherwise reopen where the last one left it.
 def play(*frames)
+  C.last_pages = nil
   Input.script = [[:F8], *frames, [:F8]]
   Input.update
 end
@@ -278,6 +280,12 @@ saved = case V
         else [SceneManager.called]
         end
 is('save opens the save screen, back to the map after', saved, [[Scene_Save, true], [Scene_File, [true, false, true]], [Scene_Save]][V - 1])
+play(*to('Gold'))
+is('closing the menu keeps its page and highlighted row', C.last_pages, [[:main, row('Gold'), 0]])
+is('so it opens on them again', C::Menu.new.instance_variable_get(:@pages), [[:main, row('Gold'), 0]])
+Input.script = [[:F8], [:B]]
+Input.update
+is('Esc on the main page closes it, keeping the row', [C.open, C.last_pages], [false, [[:main, row('Gold'), 0]]])
 # LonaRPG's Hime AllKey replaces Input.update without calling the one before.
 # Its key constants are arrays of key codes, some of them nil, which its trigger? cannot take.
 class << Input
