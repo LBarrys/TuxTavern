@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <unordered_set>
 #include <mutex>
+#include <utility>
 
 namespace pmjs {
 namespace {

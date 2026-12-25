@@ -21,6 +21,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <setjmp.h>
+#include <utility>
 #include <vector>
 #include <stdexcept>
 #include <new>

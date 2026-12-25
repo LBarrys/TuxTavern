@@ -1,6 +1,7 @@
 #include "node_addon_video.hpp"
 
 #include <stdexcept>
+#include <utility>
 
 namespace pmjs::addon {
 

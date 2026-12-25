@@ -4,6 +4,7 @@
 #include "graphics/resources.hpp"
 #include <list>
 #include <mutex>
+#include <utility>
 
 namespace pmjs {
 struct TileAssetInput {

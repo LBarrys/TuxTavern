@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace pmjs::renderer_shaders {
 constexpr const char* triangleClipCoverageSource = R"(

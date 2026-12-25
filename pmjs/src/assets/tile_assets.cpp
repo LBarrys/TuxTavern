@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <numeric>
 #include <tuple>
+#include <utility>
 #include <zlib.h>
 
 namespace pmjs {
