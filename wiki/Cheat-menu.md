@@ -48,7 +48,7 @@ in XP/VX/VX Ace until the game is closed).
 | Party > a member > Skills, States | Teach or forget skills; add or remove states |
 | Enemies (in battle) | Each enemy's HP, MP and stats; defeat one |
 | Start a battle | Fight any troop, from the map. You can escape, and losing doesn't end the game |
-| Quick save | Five slots of their own, apart from the game's save slots. Save and load from the map, outside battle |
+| Quick save | Five slots of their own, apart from the game's save slots. Save and load on the map while you can move: not during an event, a message or a map change |
 | Game options | Always dash, command remember, touch UI (MZ) and the volumes. Press L to pin one: it is set back to your value each time the game starts |
 | Message history | The last 300 messages, newest first, with the speaker (MZ). Enter shows a whole message |
 

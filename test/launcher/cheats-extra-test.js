@@ -215,6 +215,17 @@ is('not in battle', [m.quickSave(1), m.quickLoad(2)], [false, false]);
 w.SceneManager._scene = new Scene_Map();
 is('quick load restores it and reloads the map', [m.quickLoad(2), w.$gameParty.gold(), w.DataManager.created, w.$gamePlayer.reload, w.$gameSystem.after, w.SceneManager.went === Scene_Map], [true, 777, true, true, true, true]);
 is('an empty slot does not load', m.quickLoad(5), false);
+for (const [what, set, unset] of [
+  ['an event runs', () => { w.$gameMap.isEventRunning = () => true; }, () => { delete w.$gameMap.isEventRunning; }],
+  ['a message shows', () => { w.$gameMessage.isBusy = () => true; }, () => { delete w.$gameMessage.isBusy; }],
+  ['the player is changing maps', () => { w.$gamePlayer.isTransferring = () => true; }, () => { w.$gamePlayer.isTransferring = () => false; }],
+  ['the scene is changing', () => { w.SceneManager.isSceneChanging = () => true; }, () => { delete w.SceneManager.isSceneChanging; }],
+]) {
+  set();
+  is(`no quick save or load while ${what} (as quixjs found)`, [m.quickSave(3), m.quickLoad(2)], [false, false]);
+  unset();
+}
+is('and both work again once the player has control', m.quickSave(3), true);
 
 // Pinned game options.
 m.setOption('alwaysDash', true);
