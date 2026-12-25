@@ -206,7 +206,7 @@ Object.assign(w.$gameParty, {
 });
 // Tall enough to show every row of a page at once.
 w.Graphics.height = 1300;
-const rowsOf = () => texts().filter(t => t && !/^> |^Search/.test(t)).slice(1);
+const rowsOf = () => texts().filter(t => t && !/^> |^Search|^Enter: type|^L: /.test(t)).slice(1);
 const open = name => { to(name + ' >'); frame('ok'); };
 const shifted = (key, times) => { held = new Set(['shift']); for (let i = 0; i < times; i++) frame(key); held = new Set(); };
 f8();

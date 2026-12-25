@@ -208,6 +208,11 @@ play(*to('Level: Hero'), [:RIGHT], [:RIGHT, :SHIFT])
 is('level goes up by 1, Shift by 10', hero.level, 12)
 play(*to('Gold'), [:RIGHT], [:RIGHT, :SHIFT])
 is('gold goes up by 100, Shift by 1000', $game_party.gold, 1100)
+play(*to('Gold'), [:C], ['15x'], ['00', :BACKSPACE], [:RETURN])
+is('Enter on a number row types a value: digits only, Backspace included', $game_party.gold, 150)
+play(*to('Gold'), [:C], ['9'], [:ESCAPE], [:RIGHT])
+is('Esc leaves it as it was, and the arrows work again after', $game_party.gold, 250)
+is('text input is off again', Input.text_input, false)
 is('the walls hold before no clip', $game_player.passable?(5, 5, 6), false) unless V == 2
 play(*to('No clip'), [:C])
 pass = V == 2 ? [$game_player.passable?(6, 5), $game_player.passable?(20, 5)] : [$game_player.passable?(5, 5, 6), $game_player.passable?(19, 5, 6)]

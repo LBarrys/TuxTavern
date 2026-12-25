@@ -279,8 +279,41 @@ module RpgmCheats
       entry(label, on ? 'ON' : 'OFF', ok: -> { set.call(!on) }, change: ->(_) { set.call(!on) })
     end
 
+    # Enter on a number row types a value, where mkxp-z gives text input.
     def number(label, v, base, &set)
-      entry(label, v.to_s, change: ->(dir) { set.call(v + dir * step(base)) })
+      ok = Input.respond_to?(:text_input=) ? -> { enter(label, set) } : nil
+      entry(label, v.to_s, ok: ok, change: ->(dir) { set.call(v + dir * step(base)) })
+    end
+
+    def enter(label, set)
+      @entering = { label: label, text: '', set: set }
+      Input.gets
+      Input.text_input = true
+      @note = 'Type a number. Enter: set, Esc: cancel.'
+    end
+
+    def entering
+      e = @entering
+      typed = Input.gets.to_s.chars.select { |ch| ch =~ /[0-9.\-]/ }
+      typed.each do |ch|
+        if ch == '-' then e[:text] = '-' if e[:text].empty?
+        elsif ch == '.' then e[:text] += '.' unless e[:text].include?('.')
+        elsif e[:text].delete('-.').size < 15 then e[:text] += ch
+        end
+      end
+      e[:text] = e[:text][0...-1] if Input.repeatex?(:BACKSPACE)
+      done = Input.triggerex?(:RETURN) || Input.triggerex?(:KP_ENTER)
+      if done || Input.triggerex?(:ESCAPE)
+        if done && e[:text] =~ /\A-?(\d+\.?\d*|\.\d+)\z/
+          e[:set].call(e[:text].include?('.') ? e[:text].to_f : e[:text].to_i)
+          RpgmCheats.refresh_map
+        end
+        @entering = nil
+        Input.text_input = false
+        @note = ''
+      end
+      @rows = nil
+      true
     end
 
     def main
@@ -394,7 +427,7 @@ module RpgmCheats
       end
     ensure
       RpgmCheats.last_pages = @pages.map(&:dup) unless @pages.empty?
-      Input.text_input = false if @typing
+      Input.text_input = false if @typing || @entering
       @sprite.bitmap.dispose if @sprite && @sprite.bitmap
       @sprite.dispose if @sprite
       RpgmCheats.open = false
@@ -403,6 +436,7 @@ module RpgmCheats
     def handle
       return false if Input.trigger?(RpgmCheats.key(:F8))
       return typing if @typing
+      return entering if @entering
       if Input.trigger?(RpgmCheats.key(:B))
         return false if @pages.size == 1
         @pages.pop
@@ -445,7 +479,11 @@ module RpgmCheats
         y = ROW * (i + 1)
         b.fill_rect(4, y, b.width - 8, ROW, Color.new(255, 255, 255, 48)) if top + i == at
         b.draw_text(12, y, b.width - 24, ROW, r[:label].to_s)
-        b.draw_text(12, y, b.width - 24, ROW, r[:value].to_s, 2) if r[:value]
+        if @entering && top + i == at && @entering[:label] == r[:label]
+          b.draw_text(12, y, b.width - 24, ROW, "#{@entering[:text]}_", 2)
+        elsif r[:value]
+          b.draw_text(12, y, b.width - 24, ROW, r[:value].to_s, 2)
+        end
       end
       b.draw_text(8, b.height - ROW, b.width - 16, ROW, @note)
     end

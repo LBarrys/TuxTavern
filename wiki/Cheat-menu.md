@@ -13,6 +13,7 @@ Turn it off for a game with `tt --no-cheat GAME`.
 | Left / Right | Change a number or a setting |
 | Shift + Left / Right | Change ten times as fast |
 | Enter | Toggle, run, or open a page |
+| Enter on a number, then digits | Type the value: Enter sets it, Esc cancels, Backspace deletes, `-` makes it negative. The row's limits still apply (gold not below 0, volume up to 100, item counts up to 99) |
 | L | Lock or unlock the highlighted value, or pin a game option (MV/MZ) |
 | Typing, on a list's Search row | Narrow the list by name, or find an exact value |
 | Escape | Back, or close (on the main page) |
