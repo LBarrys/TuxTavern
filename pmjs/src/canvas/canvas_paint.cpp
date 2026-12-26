@@ -416,6 +416,53 @@ bool CanvasStore::drawAffineImage(CanvasHandle handle, uint32_t sourceHandle, co
   const double startX = std::floor((g[0] + ((left + 0.5 - t[4]) / t[0] - g[4]) / g[6] * g[2] - 0.5) * 65536);
   const double startY = std::floor((g[1] + ((top + 0.5 - t[5]) / t[3] - g[5]) / g[7] * g[3] - 0.5) * 65536);
   const double stepX = std::trunc(g[2] / (g[6] * t[0]) * 65536), stepY = std::trunc(g[3] / (g[7] * t[3]) * 65536);
+  // An upright cut-out at full strength takes only the source's alpha: Secret Dawn's darkness
+  // (Md_AnimEffects showPlayerVision) cuts a soft light per visible tile, each frame the view scrolls,
+  // which took 50-90 ms. The loop below in whole numbers: sixteenths, sampled where it samples.
+  if (axis && t[0] > 0 && t[3] > 0 && request.composite == CanvasComposite::destinationOut &&
+      request.alpha == 1 && !request.paint && request.clips.empty()) {
+    struct Sample { int first, second; unsigned fraction; };
+    const auto place = [&](int first, int last, double translate, double inverse, double origin, double size,
+                           double start, double step, int extent) {
+      std::pair<int, std::vector<Sample>> line{last, {}};
+      for (int i = first; i < last; ++i) {
+        const double unit = (inverse * (i + 0.5 - translate) - origin) / size;
+        if (!(unit >= 0 && unit < 1)) { if (line.second.empty()) continue; else break; }
+        if (line.second.empty()) line.first = i;
+        double at = (start + (i - first) * step + (request.smoothing ? 0 : 32768)) / 65536;
+        if (!request.smoothing) {
+          const int nearest = std::clamp(int(std::floor(at)), 0, extent - 1);
+          line.second.push_back({nearest, nearest, 0});
+          continue;
+        }
+        at = std::clamp(at, 0.0, double(extent - 1));
+        const int whole = std::floor(at);
+        line.second.push_back({whole, std::min(whole + 1, extent - 1),
+          static_cast<unsigned>(std::floor((at - whole) * 16 + 0.00001))});
+      }
+      return line;
+    };
+    const auto [firstX, columns] = place(left, right, t[4], inverseA, g[4], g[6], startX, stepX, sourceWidth);
+    const auto [firstY, rows] = place(top, bottom, t[5], inverseD, g[5], g[7], startY, stepY, sourceHeight);
+    std::vector<std::uint8_t> alphas(columns.size());
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+      const auto* upper = pixels + std::size_t(rows[r].first - offsetY) * pixelWidth * 4 + 3;
+      const auto* lower = pixels + std::size_t(rows[r].second - offsetY) * pixelWidth * 4 + 3;
+      const unsigned fy = rows[r].fraction;
+      for (std::size_t c = 0; c < columns.size(); ++c) {
+        const auto& at = columns[c];
+        const std::size_t x0 = std::size_t(at.first - offsetX) * 4, x1 = std::size_t(at.second - offsetX) * 4;
+        alphas[c] = static_cast<std::uint8_t>((
+          (upper[x0] * (16 - at.fraction) + upper[x1] * at.fraction) * (16 - fy) +
+          (lower[x0] * (16 - at.fraction) + lower[x1] * at.fraction) * fy + 128) >> 8);
+      }
+      cutCanvasRow(destination->pixels.data() +
+        (std::size_t(firstY + int(r)) * destination->width + firstX) * 4, alphas.data(), alphas.size());
+    }
+    // Scaling every channel alike makes no colour exceed its alpha that did not before.
+    markDirty(*destination, left, top, right - left, bottom - top);
+    return true;
+  }
   ClipRows clipRows(request.clips, left, right);
   for (int y = top; y < bottom; ++y) for (int x = left; x < right; ++x) {
     if (!clipRows.contains(x, y)) continue;

@@ -796,11 +796,18 @@ void CanvasStore::fillRectNow(Content& surface, int x, int y, int width, int hei
   // Opaque replaces: the same bytes as blending, without a blend per pixel.
   const std::uint8_t opaque[4] = {std::uint8_t(rgba >> 8), std::uint8_t(rgba >> 16),
     std::uint8_t(rgba >> 24), 255};
-  for (int py = y0; py < y1; ++py) {
-    for (int px = x0; px < x1; ++px) {
-      if ((rgba & 255) == 255) std::memcpy(surface.pixels.data() + (std::size_t(py) * surface.width + px) * 4, opaque, 4);
-      else blendPixel(surface, px, py, rgba, 255);
-    }
+  // Translucent: blendPixel's source-over with the source worked out once.
+  const unsigned alpha = paintCanvasChannel(rgba & 255, 255), inverse = 256 - alpha;
+  const std::uint8_t source[4] = {std::uint8_t(paintCanvasChannel((rgba >> 8) & 255, alpha)),
+    std::uint8_t(paintCanvasChannel((rgba >> 16) & 255, alpha)),
+    std::uint8_t(paintCanvasChannel(rgba >> 24, alpha)), std::uint8_t(alpha)};
+  const bool uniform = (rgba & 255) == 255 || surface.knownAllZero;
+  const auto* value = (rgba & 255) == 255 ? opaque : source;
+  for (int py = y0; alpha && py < y1; ++py) {
+    auto* row = surface.pixels.data() + (std::size_t(py) * surface.width + x0) * 4;
+    if (uniform) for (int i = 0; i < x1 - x0; ++i) std::memcpy(row + std::size_t(i) * 4, value, 4);
+    else for (int i = 0; i < x1 - x0; ++i) for (unsigned c = 0; c < 4; ++c)
+      row[i * 4 + c] = static_cast<std::uint8_t>(std::min(255U, source[c] + (row[i * 4 + c] * inverse >> 8)));
   }
   markDirty(surface, x0, y0, x1 - x0, y1 - y0);
 }
@@ -1487,6 +1494,13 @@ bool CanvasStore::fillRect(CanvasHandle handle, int x, int y, int width, int hei
     const int y1 = int(std::clamp<std::int64_t>(std::int64_t(y) + height, 0, surface.height));
     const unsigned a = rgba & 255, r = importCanvasChannel(rgba >> 24, a),
       g = importCanvasChannel((rgba >> 16) & 255, a), b = importCanvasChannel((rgba >> 8) & 255, a);
+    if (operation == CanvasComposite::destinationOut && x1 > x0) {
+      const std::vector<std::uint8_t> alphas(static_cast<std::size_t>(x1 - x0), static_cast<std::uint8_t>(a));
+      for (int py = y0; py < y1; ++py)
+        cutCanvasRow(surface.pixels.data() + (std::size_t(py) * surface.width + x0) * 4, alphas.data(), alphas.size());
+      markDirty(surface, x0, y0, x1 - x0, y1 - y0);
+      return true;
+    }
     for (int py = y0; py < y1; ++py) for (int px = x0; px < x1; ++px) {
       auto* pixel = surface.pixels.data() + (std::size_t(py) * surface.width + px) * 4;
       if (operation == CanvasComposite::lighter) { addCanvasPixel(pixel, r, g, b, a); continue; }
@@ -2137,11 +2151,16 @@ bool CanvasStore::uploadSurface(Surface& target) {
   const int width = target.image ? surface.dirtyX1 - x : surface.width;
   const int height = target.image ? surface.dirtyY1 - y : surface.height;
   std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4);
-  for (int row = 0; row < height; ++row) for (int column = 0; column < width; ++column) {
-    const auto source = (static_cast<std::size_t>(y + row) * surface.width + x + column) * 4;
-    const auto destination = (static_cast<std::size_t>(row) * width + column) * 4;
-    convertPixel(surface.pixels.data() + source, PixelEncoding::PremultipliedBGRA8,
-                 pixels.data() + destination, PixelEncoding::PremultipliedRGBA8);
+  // Premultiplied BGRA to RGBA only swaps bytes; whole pixels at a time, a screen takes about 1 ms.
+  for (int row = 0; row < height; ++row) {
+    const auto* source = surface.pixels.data() + (static_cast<std::size_t>(y + row) * surface.width + x) * 4;
+    auto* destination = pixels.data() + static_cast<std::size_t>(row) * width * 4;
+    for (std::size_t i = 0, end = static_cast<std::size_t>(width) * 4; i < end; i += 4) {
+      destination[i] = source[i + 2];
+      destination[i + 1] = source[i + 1];
+      destination[i + 2] = source[i];
+      destination[i + 3] = source[i + 3];
+    }
   }
   if (target.image == 0) {
     const auto image = images_.createRgba(surface.width, surface.height, pixels.data(), true);

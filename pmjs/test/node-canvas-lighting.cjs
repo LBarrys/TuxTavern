@@ -92,4 +92,48 @@ const ramp = native.canvas.create(64, 1);
 native.canvas.fillRadialGradient(ramp.handle, 0, 0, 64, 1, 0, 0.5, 0, 64, [0, 1], [0xffffffff, 0x000000ff], false);
 const reds = Array.from(native.canvas.readPixels(ramp.handle, 0, 0, 64, 1)).filter((_, i) => i % 4 === 0);
 reds.forEach((red, x) => assert.ok(Math.abs(red - 255 * (1 - (x + 0.5) / 64)) <= 1, `gradient at ${x} is ${red}`));
+// Secret Dawn's dark maps (Md_AnimEffects showPlayerVision) fill a screen with translucent black and
+// cut a soft light out of it for each visible tile, each frame the view scrolls (50-90 ms before).
+// A clip around everything takes the general per-pixel path: both must give the same bytes.
+let state = 7;
+const random = n => (state = (state * 48271) % 2147483647) % n;
+const noise = (w, h) => Uint8Array.from({ length: w * h * 4 }, () => random(256));
+const [cutW, cutH, lightW, lightH] = [61, 47, 23, 19];
+const backdrop = noise(cutW, cutH), light = native.canvas.create(lightW, lightH);
+native.canvas.writePremultipliedPixels(light.handle, 0, 0, lightW, lightH, noise(lightW, lightH));
+const everything = [{ rule: 'nonzero', paths: [[[-9, -9], [99, -9], [99, 99], [-9, 99], [-9, -9]]] }];
+const cut = (geometry, transform, smoothing, clips) => {
+  const canvas = native.canvas.create(cutW, cutH);
+  native.canvas.writePremultipliedPixels(canvas.handle, 0, 0, cutW, cutH, backdrop);
+  native.canvas.drawAffineImage(canvas.handle, light.handle,
+    { geometry, transform, globalAlpha: 1, smoothing, composite: 'destination-out', clips });
+  const pixels = Buffer.from(native.canvas.readPremultipliedPixels(canvas.handle, 0, 0, cutW, cutH));
+  native.canvas.release(canvas.handle);
+  return pixels;
+};
+for (let run = 0; run < 300; run++) {
+  const at = () => random(90) - 25 + [0, 0, 0.5, random(1000) / 1000][random(4)];
+  const sx = random(8), sy = random(8), sw = 1 + random(lightW - sx), sh = 1 + random(lightH - sy);
+  const scale = [1, 1, 2, 0.6][random(4)];
+  const geometry = [sx, sy, sw, sh, at(), at(), sw * scale, sh * scale];
+  const transform = [[1, 0, 0, 1, 0, 0], [1.5, 0, 0, 0.75, 3.3, -2]][random(2)], smoothing = random(2) === 1;
+  assert.ok(cut(geometry, transform, smoothing, []).equals(cut(geometry, transform, smoothing, everything)),
+    'cut ' + JSON.stringify({ geometry, transform, smoothing }));
+}
+const [darkW, darkH] = [2016, 1200];
+const dark = native.canvas.create(darkW, darkH), soft = native.canvas.create(192, 192);
+native.canvas.fillRadialGradient(soft.handle, 0, 0, 192, 192, 96, 96, 12, 96, [0, 0.6, 1], [0x000000ff, 0x000000bf, 0x00000000], false);
+native.canvas.pixel(dark.handle, 0, 0);
+const visionMs = fastest(() => {
+  native.canvas.clear(dark.handle);
+  native.canvas.fillRect(dark.handle, 0, 0, darkW, darkH, 0x000000bf);
+  for (let i = 0; i < 40; i++) {
+    native.canvas.drawAffineImage(dark.handle, soft.handle, { geometry: [0, 0, 192, 192, 300 + i % 8 * 48.4, 200 + (i >> 3) * 48.2, 192, 192],
+      transform: [1, 0, 0, 1, 0, 0], globalAlpha: 1, smoothing: true, composite: 'destination-out', clips: [] });
+    native.canvas.fillRect(dark.handle, 372 + i % 8 * 48, 272 + (i >> 3) * 48, 48, 48, 0x000000bf, 'destination-out');
+  }
+});
+assert.equal(native.canvas.pixel(dark.handle, 0, 0) & 255, 0xbf, 'unseen tiles stay dark');
+assert.ok(visionMs < 16 * slack, `a dark screen with 40 lights cut out takes ${visionMs.toFixed(1)} ms, not under ${16 * slack} ms`);
+console.log(`dark map ok: ${visionMs.toFixed(1)} ms`);
 console.log(`canvas lighting ok: tint ${tintMs.toFixed(1)} ms, opaque ${opaqueMs.toFixed(1)} ms, lights ${lightsMs.toFixed(1)} ms`);
