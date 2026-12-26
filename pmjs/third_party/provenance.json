@@ -106,6 +106,20 @@
       "license": "MIT",
       "notice": "third_party/terrax.LICENSE"
     },
+    "js/pmjs-plugins/ultramode7-flat.js": {
+      "origin": "permissive",
+      "source": "https://github.com/PortsMaster/PortMaster-New/tree/4518f60/ports/blackmoonprophecyremake",
+      "revision": "Blackmoon Prophecy Remake port, patches/ultramode7-flat.js; 4518f60; TuxTavern adaptations",
+      "license": "MIT",
+      "notice": "third_party/portmaster.LICENSE"
+    },
+    "third_party/portmaster.LICENSE": {
+      "origin": "permissive",
+      "source": "https://github.com/PortsMaster/PortMaster-New/tree/4518f60/ports/blackmoonprophecyremake",
+      "revision": "Blackmoon Prophecy Remake port, patches/ultramode7-flat.js; 4518f60; TuxTavern adaptations",
+      "license": "MIT",
+      "notice": "third_party/portmaster.LICENSE"
+    },
     "js/pmjs-plugins/yanfly-event-mini-label.js": {
       "origin": "compatibility",
       "source": "PMJS",

@@ -239,6 +239,14 @@
       "modules": [
         "js/pmjs-plugins/kns-hn-light.js"
       ]
+    },
+    {
+      "plugins": [
+        "UltraMode7"
+      ],
+      "modules": [
+        "js/pmjs-plugins/ultramode7-flat.js"
+      ]
     }
   ]
 }

@@ -6,6 +6,7 @@ PMJS's MIT license covers its own contributions, not third-party material.
 | --- | --- | --- |
 | Fragment sorting implementation | V8 5.1.281, copyright 2012 | BSD-3-Clause; `third_party/v8.LICENSE` |
 | Terrax lighting compatibility portions and tests | TerraxLighting 1.4.9 | MIT, copyright 2016 Terraxz; `third_party/terrax.LICENSE` |
+| UltraMode7 adapter, after PortMaster's Blackmoon Prophecy Remake port | [PortMaster-New](https://github.com/PortsMaster/PortMaster-New), commit 4518f60 | MIT; `third_party/portmaster.LICENSE` |
 | Unicode default-ignorable data | Unicode 16.0.0 | Unicode-3.0; `third_party/unicode.LICENSE` |
 | Effekseer and stb portions | Revision pinned in `tools/effekseer.lock.json` | MIT and embedded stb notice; `third_party/effekseer.LICENSE` |
 | Native LZString codec and compatibility vectors | [LZString](https://github.com/pieroxy/lz-string), legacy word-based Base64 format | MIT, copyright 2013 Pieroxy; `third_party/lz-string.LICENSE` |

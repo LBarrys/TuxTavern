@@ -13,6 +13,18 @@ SPDX-FileCopyrightText = ["2016 Terraxz", "2026 PMJS contributors"]
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
+path = ["pmjs/js/pmjs-plugins/ultramode7-flat.js"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2021 christianhaitian", "2026 PMJS contributors"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["pmjs/third_party/portmaster.LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = "2021 christianhaitian"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = ["pmjs/third_party/terrax.LICENSE"]
 precedence = "override"
 SPDX-FileCopyrightText = "2016 Terraxz"

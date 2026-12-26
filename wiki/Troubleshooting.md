@@ -23,6 +23,7 @@ started `tt` from.
 | Boxes instead of symbols in MV/MZ text | Install DejaVu: `font-dejavu` (Alpine), `fonts-dejavu` (Debian, Ubuntu), `dejavu-sans-fonts` (Fedora) or `ttf-dejavu` (Arch), or any font with those symbols |
 | MV pictures tinted wrongly | `PMJS_PICTURE_NATIVE_TINT=0` tints them as NW.js does (slow when re-tinted every frame) |
 | Garbled Japanese file names | Node.js needs full ICU data: Alpine `apk add icu-data-full` |
+| Mode 7 (3D) maps are flat, seen from above (MV, UltraMode7 plugin) | Expected: TuxTavern draws tiles itself and can't run the plugin's 3D view. The maps play the same |
 | Blurry or uneven pixels | `PMJS_PRESENT_SCALE=integer` or `PMJS_PRESENT_FILTER=sharp` |
 
 ## Speed, power and memory
