@@ -388,7 +388,7 @@ std::optional<ImagePixels> decodeMemory(const void* data, std::size_t size,
 std::optional<ImagePixels> readTexturePixelsFromGpu(const ImageInfo& image, ImageChannelStorage storage = {},
     std::optional<std::array<int, 4>> region = std::nullopt) {
   const auto rect = region.value_or(std::array<int, 4>{0, 0, image.width, image.height});
-  const auto extent = checkedImageExtent(rect[2], rect[3]);
+  const auto extent = checkedImageExtent(rect[2], rect[3], 16384, maxBitmapBytes);
   if (!extent || rect[0] < 0 || rect[1] < 0 || rect[0] > image.width - rect[2] ||
       rect[1] > image.height - rect[3]) return std::nullopt;
   ImagePixels pixels{rect[2], rect[3],
@@ -930,6 +930,26 @@ std::optional<ImageInfo> ImageStore::installDecodedMemory(
   return created;
 }
 
+std::optional<ImagePixels> ImageStore::decodeBitmap(const void* data, std::size_t size, bool premultiply) {
+  auto pixels = pmjs::decodeMemory(data, size, maxBitmapBytes);
+  if (pixels && premultiply) for (std::size_t i = 0; i < pixels->rgba.size(); i += 4) {
+    const unsigned alpha = pixels->rgba[i + 3];
+    if (alpha != 255) for (std::size_t c = 0; c < 3; ++c)
+      pixels->rgba[i + c] = static_cast<std::uint8_t>((pixels->rgba[i + c] * alpha + 127) / 255);
+  }
+  return pixels;
+}
+
+std::optional<ImageInfo> ImageStore::installBitmap(ImagePixels pixels) {
+  auto created = createRgba(pixels.width, pixels.height, pixels.rgba.data(), true);
+  if (!created) return std::nullopt;
+  // Kept only for a draw into a canvas soon after; the texture can be read back later.
+  auto& slot = slots_[(created->handle & indexMask) - 1U];
+  slot.cachedPixels = std::move(pixels);
+  slot.cpuPixelFrames = 2;
+  return created;
+}
+
 bool ImageStore::retainCpuPixels(ImageHandle handle) {
   const auto info = inspect(handle);
   if (!info) return false;
@@ -1289,7 +1309,7 @@ std::optional<ImageInfo> ImageStore::createImage(int width, int height,
     std::shared_ptr<PaletteBacking> palette, const ImageStorageDecision* decision,
     std::optional<bool> knownOpaque) {
   const int channels = storage.channels;
-  const auto extent = checkedImageExtent(width, height, 16384);
+  const auto extent = checkedImageExtent(width, height, 16384, maxBitmapBytes);
   if (!extent) return std::nullopt;
   std::size_t index = 0;
   while (index < slots_.size() && slots_[index].live) ++index;
@@ -2445,7 +2465,7 @@ void ImageStore::trimPreparedPageTextures() {
 std::optional<ImagePixels> ImageStore::readPixelsRegion(ImageHandle handle,
     int x, int y, int width, int height) const {
   auto info = inspect(handle);
-  const auto extent = checkedImageExtent(width, height, 16384);
+  const auto extent = checkedImageExtent(width, height, 16384, maxBitmapBytes);
   if (!info || !extent || x < 0 || y < 0 || x > info->width - width ||
       y > info->height - height) return std::nullopt;
   const auto& slot = slots_[(handle & indexMask) - 1U];

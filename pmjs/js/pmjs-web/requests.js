@@ -85,6 +85,9 @@ XMLHttpRequest.prototype.open = function(method, url, async) {
   this._sent = false;
   this._method = String(method).toUpperCase();
   this._url = String(url).replace(/^\.\//, '');
+  // Resolved now, as fetch does: undefined for any other address, null for a revoked one.
+  this._blob = typeof globalThis.pmjsIsObjectURL === 'function' && globalThis.pmjsIsObjectURL(this._url)
+    ? globalThis.pmjsResolveObjectURL(this._url) : undefined;
   this._requestGeneration++;
   this.status = 0;
   this.responseText = '';
@@ -132,7 +135,7 @@ XMLHttpRequest.prototype.send = function() {
   if (this._method !== 'GET') throw new Error('XMLHttpRequest only supports GET');
   var request = this, generation = this._requestGeneration;
   var binary = this.responseType === 'arraybuffer';
-  var url = this._url;
+  var url = this._url, blob = this._blob;
   this._sent = true;
   function current() { return request._requestGeneration === generation; }
   function install(contents) {
@@ -209,6 +212,8 @@ XMLHttpRequest.prototype.send = function() {
   PMJS.tasks.enqueue(function() {
     if (!current()) return;
     Promise.resolve().then(function() {
+      // PictureSpine (Corruption of Belrand) hands Pixi's loader its decrypted skeletons this way.
+      if (blob !== undefined) return blob && blob.arrayBuffer();
       var path = requestPath();
       return NativeHost.fs.readBytesAsync(path).then(function(bytes) {
         var fallback = current() && bytes === null && requestMapFallbackPath(path);

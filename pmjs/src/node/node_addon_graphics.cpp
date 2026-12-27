@@ -420,6 +420,18 @@ std::vector<float> floatVector(napi_env env, napi_value input) {
 }
 
 std::vector<std::uint32_t> uintVector(napi_env env, napi_value input) {
+  bool typed = false;
+  check(env, napi_is_typedarray(env, input, &typed), "expected handle array");
+  if (typed) {
+    napi_typedarray_type type;
+    std::size_t count = 0;
+    void* data = nullptr;
+    check(env, napi_get_typedarray_info(env, input, &type, &count, &data, nullptr, nullptr),
+      "invalid integer typed array");
+    if (type != napi_uint32_array) throw std::runtime_error("expected Uint32Array");
+    const auto* values = static_cast<const std::uint32_t*>(data);
+    return std::vector<std::uint32_t>(values, values + count);
+  }
   std::uint32_t length = 0;
   check(env, napi_get_array_length(env, input, &length), "expected handle array");
   std::vector<std::uint32_t> result;

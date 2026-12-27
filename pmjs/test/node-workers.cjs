@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { temporaryDirectory } = require('./helpers/temp.cjs');
+const { png: encodePng } = require('./helpers/png.cjs');
 const native = require(path.resolve(process.argv[2]));
 
 const game = temporaryDirectory('pmjs-workers-');
@@ -100,6 +101,22 @@ async function pixel(bitmapOrCanvas, x, y) {
   assert.deepEqual(await pixel(roundTrip, 1, 1), [255, 0, 0, 255]);
   assert.deepEqual(await pixel(roundTrip, 6, 1), [0, 255, 0, 255]);
   assert.deepEqual(await pixel(roundTrip, 6, 3), [0, 0, 0, 0]);
+
+  // Corruption of Belrand's PictureSpine: 'none' texels are premultiplied already and stay as they are,
+  // and a page may be larger than an ordinary image (up to 16384x8192).
+  const page = new Blob([encodePng(2, 1, [100, 50, 25, 128, 9, 9, 9, 255])]);
+  for (const [options, expected] of [[{ premultiplyAlpha: 'none' }, [100, 50, 25, 128]], [undefined, [50, 25, 13, 128]]]) {
+    const bitmap = await realm.createImageBitmap(page, options);
+    assert.equal(bitmap._nativeCanvas, null, 'a decoded bitmap is not copied into a canvas');
+    const target = native.canvas.create(2, 1);
+    native.canvas.drawImage(target.handle, bitmap._pmjsNativeTextureSource().handle, 0, 0, 2, 1, 0, 0, 2, 1, 1, false);
+    assert.deepEqual(Array.from(native.canvas.readPremultipliedPixels(target.handle, 0, 0, 1, 1)), expected);
+    native.canvas.release(target.handle);
+    bitmap.close();
+  }
+  const large = await realm.createImageBitmap(new Blob([encodePng(12000, 3000, new ArrayBuffer(12000 * 3000 * 4))]));
+  assert.deepEqual([large.width, large.height], [12000, 3000], 'over 128 MiB of pixels');
+  large.close();
 
   const text = new realm.Worker('mods/Fast/workers/text.worker.js');
   assert.equal(JSON.stringify(await request(text, 'héllo')), '{"bytes":6,"chunks":1}');

@@ -27,6 +27,8 @@ struct SparsePalettePage;
 
 using ImageHandle = std::uint32_t;
 constexpr std::uint32_t canvasHandleTag = 0x80000000U;
+// An ImageBitmap may fill half of Chromium's largest texture, 16384x16384.
+constexpr std::size_t maxBitmapBytes = 512U * 1024U * 1024U;
 
 struct ImageInfo {
   ImageHandle handle = 0;
@@ -328,6 +330,9 @@ class ImageStore {
                                           bool retainCpuPixels = false);
   std::optional<ImageInfo> installDecodedMemory(ImagePixels pixels,
                                                 bool retainCpuPixels = false);
+  // For createImageBitmap: larger images, uploaded as premultiplied texels.
+  static std::optional<ImagePixels> decodeBitmap(const void* data, std::size_t size, bool premultiply);
+  std::optional<ImageInfo> installBitmap(ImagePixels pixels);
   // While a game queues many images at once (SAO preloads 1500 frames), a PNG or JPEG is
   // decoded and uploaded when first drawn, as browsers do, so neither the wait nor GPU memory
   // grows with all of them. Ordinary loads still decode on worker threads, so a new scene

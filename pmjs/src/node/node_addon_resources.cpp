@@ -128,13 +128,16 @@ struct AsyncImageMemoryLoad {
   napi_deferred deferred = nullptr;
   std::vector<std::uint8_t> bytes;
   bool retainCpuPixels = false;
+  bool bitmap = false, premultiply = false;
   std::optional<pmjs::ImagePixels> pixels;
 };
 
 void executeImageMemoryLoad(napi_env, void* opaque) noexcept {
   auto* load = static_cast<AsyncImageMemoryLoad*>(opaque);
   try {
-    load->pixels = pmjs::ImageStore::decodeMemory(load->bytes.data(), load->bytes.size());
+    load->pixels = load->bitmap ?
+      pmjs::ImageStore::decodeBitmap(load->bytes.data(), load->bytes.size(), load->premultiply) :
+      pmjs::ImageStore::decodeMemory(load->bytes.data(), load->bytes.size());
     std::vector<std::uint8_t>().swap(load->bytes);
   } catch (...) {
     load->pixels = std::nullopt;
@@ -163,8 +166,8 @@ void completeImageMemoryLoad(napi_env env, napi_status status, void* opaque) noe
   try {
     if (status != napi_ok || !load->pixels || !owner)
       throw std::runtime_error("cannot decode image bytes");
-    auto installed = owner->images.installDecodedMemory(
-      std::move(*load->pixels), load->retainCpuPixels);
+    auto installed = load->bitmap ? owner->images.installBitmap(std::move(*load->pixels)) :
+      owner->images.installDecodedMemory(std::move(*load->pixels), load->retainCpuPixels);
     if (!installed) throw std::runtime_error("cannot install image bytes");
     installedHandle = installed->handle;
     const auto result = imageInfo(env, installed->handle, installed->width, installed->height);
@@ -179,12 +182,18 @@ void completeImageMemoryLoad(napi_env env, napi_status status, void* opaque) noe
   napi_delete_async_work(env, load->work);
 }
 
+// A third argument decodes for an ImageBitmap: "premultiply", or "none" for texels used as they are.
 napi_value loadImageBytesAsync(napi_env env, napi_callback_info info) try {
-  auto args = arguments(env, info, 2);
+  auto args = arguments(env, info, 3);
   auto load = std::make_unique<AsyncImageMemoryLoad>();
   load->env = env;
   load->bytes = encodedImageBytes(env, args.at(0));
   load->retainCpuPixels = args.size() > 1 && asBoolean(env, args.at(1));
+  if (args.size() > 2) {
+    const auto alpha = asString(env, args.at(2));
+    load->bitmap = true;
+    load->premultiply = alpha != "none";
+  }
   napi_value promise;
   check(env, napi_create_promise(env, &load->deferred, &promise),
         "cannot create image byte promise");

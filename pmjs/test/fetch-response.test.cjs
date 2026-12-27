@@ -58,3 +58,24 @@ test('a blob URL is fetched from its blob even when revoked before the body is r
   assert.equal(Buffer.concat(chunks).toString('latin1'), '\x89PNG frames');
   await assert.rejects(context.fetch(url), { name: 'TypeError' });
 });
+
+test('XMLHttpRequest reads a blob URL, also one revoked after open', async () => {
+  // Corruption of Belrand's PictureSpine hands Pixi's loader its decrypted skeletons as blob URLs;
+  // unanswered, it decoded their images again every second.
+  const context = page({ readBytesAsync: async () => null }, ['object-urls', 'events'], { URL: class {} });
+  const get = (url, type, opened) => new Promise(resolve => {
+    const request = new context.XMLHttpRequest();
+    request.responseType = type;
+    request.onloadend = () => resolve(request);
+    request.open('GET', url);
+    if (opened) opened();
+    request.send();
+  });
+  const url = context.URL.createObjectURL(new Blob(['{"bones":[]}']));
+  const text = await get(url, 'text');
+  assert.equal(text.status, 200);
+  assert.equal(text.response, '{"bones":[]}');
+  const bytes = await get(url, 'arraybuffer', () => context.URL.revokeObjectURL(url));
+  assert.equal(Buffer.from(bytes.response).toString(), '{"bones":[]}');
+  assert.equal((await get(url, 'text')).status, 404, 'a revoked URL finds nothing');
+});

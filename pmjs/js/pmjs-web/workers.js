@@ -46,29 +46,35 @@
     return bitmap;
   }
 
-  function decodeBlob(blob) {
+  // The bitmap keeps the decoded image itself; it becomes a canvas only if drawn into or cropped.
+  // 'none' texels are used as they are, as WebGL uploads them: the Spine pages of Corruption of
+  // Belrand's PictureSpine are premultiplied already (up to 16384x8192).
+  function decodeBlob(blob, options) {
     return blob.arrayBuffer().then(function(buffer) {
-      return NativeHost.images.loadBytesAsync(buffer, false);
+      return NativeHost.images.loadBytesAsync(buffer, false,
+        options && options.premultiplyAlpha === 'none' ? 'none' : 'premultiply');
     }).then(function(result) {
-      var image = new NativeImage();
-      image._nativeImage = trackNativeResource(result, 'image');
-      image.width = image.naturalWidth = result.width;
-      image.height = image.naturalHeight = result.height;
-      image.complete = true;
-      return image;
+      var bitmap = new CanvasElement();
+      Object.setPrototypeOf(bitmap, ImageBitmap.prototype);
+      bitmap.width = result.width;
+      bitmap.height = result.height;
+      bitmap._setRenderImage(result);
+      return bitmap;
     });
   }
 
   globalThis.createImageBitmap = function(source, sx, sy, sw, sh) {
-    return Promise.resolve(source && typeof source.arrayBuffer === 'function' && !source.getContext
-      ? decodeBlob(source) : source).then(function(image) {
+    var encoded = source && typeof source.arrayBuffer === 'function' && !source.getContext;
+    return Promise.resolve(encoded ? decodeBlob(source, typeof sx === 'number' ? arguments[5] : sx)
+      : source).then(function(image) {
       if (!image || !(image.width > 0) || !(image.height > 0)) {
         throw new DOMException('createImageBitmap source has no image', 'InvalidStateError');
       }
       var cropped = typeof sx === 'number';
+      if (encoded && !cropped) return image;
       var bitmap = copyToBitmap(image, cropped ? sx : 0, cropped ? sy : 0,
         cropped ? sw : image.width, cropped ? sh : image.height);
-      if (image !== source && image._nativeImage) releaseNativeResource(image._nativeImage, 'image');
+      if (encoded) image.close();
       return bitmap;
     });
   };
