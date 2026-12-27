@@ -135,5 +135,30 @@ const visionMs = fastest(() => {
 });
 assert.equal(native.canvas.pixel(dark.handle, 0, 0) & 255, 0xbf, 'unseen tiles stay dark');
 assert.ok(visionMs < 16 * slack, `a dark screen with 40 lights cut out takes ${visionMs.toFixed(1)} ms, not under ${16 * slack} ms`);
+// MPP_MapLight (Corruption of Belrand) draws every light twice a frame as a gradient circle, 'lighter',
+// on a canvas a fifteenth of the screen's size: 36 circles took 10 ms.
+const [mapW, mapH] = [108, 66];
+const circle = (handle, x, y, radius, transform, composite, clips) => native.canvas.paintCircle(handle, {
+  geometry: [x, y, radius], transform, globalAlpha: 0.45, composite, clips,
+  paint: { kind: 'radial', geometry: [x, y, 0, x, y, radius || 1], offsets: [0, 1], colors: [0xffeeccff, 0], transform } });
+const lightMap = native.canvas.create(mapW, mapH), start = noise(mapW, mapH);
+const circleBytes = (...args) => {
+  native.canvas.writePremultipliedPixels(lightMap.handle, 0, 0, mapW, mapH, start);
+  circle(lightMap.handle, ...args);
+  return Buffer.from(native.canvas.readPremultipliedPixels(lightMap.handle, 0, 0, mapW, mapH));
+};
+const beyond = [{ rule: 'nonzero', paths: [[[-999, -999], [999, -999], [999, 999], [-999, 999], [-999, -999]]] }];
+for (let run = 0; run < 200; run++) {
+  const x = random(1300) / 10 - 11, y = random(900) / 10 - 12, radius = [0, 0.4, 1, random(400) / 10, random(900) / 10][random(5)];
+  const transform = [[1, 0, 0, 1, 0, 0], [1.7, 0, 0, 0.6, 3.3, -2], [0.8, 0.5, -0.4, 1.1, 20, 1]][random(3)];
+  const composite = ['lighter', 'destination-out', 'multiply'][random(3)];
+  assert.ok(circleBytes(x, y, radius, transform, composite, []).equals(circleBytes(x, y, radius, transform, composite, beyond)),
+    'circle ' + JSON.stringify({ x, y, radius, transform, composite }));
+}
+const circlesMs = fastest(() => {
+  for (let i = 0; i < 36; i++) circle(lightMap.handle, 10 + i % 9 * 11, 8 + (i >> 2) * 6, 26, [1, 0, 0, 1, 0, 0], 'lighter', []);
+});
+assert.ok(circlesMs < 25 * slack, `36 map lights take ${circlesMs.toFixed(1)} ms, not under ${25 * slack} ms`);
+console.log(`map lights ok: ${circlesMs.toFixed(1)} ms`);
 console.log(`dark map ok: ${visionMs.toFixed(1)} ms`);
 console.log(`canvas lighting ok: tint ${tintMs.toFixed(1)} ms, opaque ${opaqueMs.toFixed(1)} ms, lights ${lightsMs.toFixed(1)} ms`);

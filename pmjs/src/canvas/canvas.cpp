@@ -36,8 +36,25 @@ std::vector<std::uint8_t> CanvasStore::circleCoverage(float x, float y, float ra
   std::vector<std::uint8_t> coverage(extent->rgbaBytes / 4, 0);
   const double determinant = transform[0] * transform[3] - transform[1] * transform[2];
   if (determinant == 0) return coverage;
+  // A pixel whose whole square is well inside or outside the circle needs no sampling: only its rim
+  // does. MPP_MapLight (Corruption of Belrand) draws 36 lights a frame.
+  const double reach = (std::hypot(double(transform[3]), double(transform[2])) +
+    std::hypot(double(transform[1]), double(transform[0]))) * 0.75 / std::abs(determinant);
+  const double inner = radius - reach - 1e-3, outer = radius + reach + 1e-3;
   // Portable builds use bounded subpixel coverage instead of binary polygons.
   for (int row = 0; row < height; ++row) for (int column = 0; column < width; ++column) {
+    if (clips.empty()) {
+      const double px = static_cast<double>(left) + column + 0.5 - transform[4];
+      const double py = static_cast<double>(top) + row + 0.5 - transform[5];
+      const double dx = (px * transform[3] - py * transform[2]) / determinant - x;
+      const double dy = (py * transform[0] - px * transform[1]) / determinant - y;
+      const double distance = dx * dx + dy * dy;
+      if (distance > outer * outer) continue;
+      if (inner > 0 && distance < inner * inner) {
+        coverage[static_cast<size_t>(row) * width + column] = 255;
+        continue;
+      }
+    }
     int inside = 0;
     for (int sy = 0; sy < 16; ++sy) for (int sx = 0; sx < 16; ++sx) {
       const double px = static_cast<double>(left) + column + (sx + 0.5) / 16 - transform[4];
