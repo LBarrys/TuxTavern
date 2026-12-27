@@ -141,10 +141,14 @@
       !rectangle.lineStyle.visible && rectangle.fillStyle.texture === PIXI.Texture.WHITE && !rectangle.fillStyle.matrix;
   }
 
-  // The shapes of a Graphics mask, for the scene encoder's alpha mask.
-  pixi.graphicsMask = function(graphics) {
+  // The shapes of a Graphics mask, for the scene encoder's alpha mask, no larger than they show:
+  // PictureSpine's pictures (Corruption of Belrand) clip art of 3000 px at a quarter of its size.
+  // Halving steps keep a zoom from redrawing the mask every frame.
+  pixi.graphicsMask = function(graphics, scale) {
     graphics.finishPoly();
-    return draw(graphics, 1, true);
+    var resolution = 1;
+    while (scale > 0 && resolution > 1 / 64 && resolution / 2 >= scale) resolution /= 2;
+    return draw(graphics, resolution, true);
   };
 
   pixi.registerRenderContract(PIXI.Graphics.prototype, {

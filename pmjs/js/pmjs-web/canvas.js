@@ -738,6 +738,33 @@ function pointInCanvasPaths(paths, x, y, rule) {
   return rule === 'evenodd' ? (crossings & 1) !== 0 : winding !== 0;
 }
 
+// Marks the pixels of one row that pointInCanvasPaths covers, from the row's sorted crossings.
+function coverCanvasRow(paths, y, left, row, rule) {
+  var crossings = [], winding = 0;
+  paths.forEach(function(path) {
+    for (var index = 0, previous = path.length - 1; index < path.length; previous = index++) {
+      var first = path[index], second = path[previous];
+      if ((first[1] > y) === (second[1] > y)) continue;
+      var x = (second[0] - first[0]) * (y - first[1]) / (second[1] - first[1]) + first[0];
+      if (x !== x) continue;
+      var direction = second[1] > first[1] ? 1 : -1;
+      winding += direction;
+      crossings.push([x, direction]);
+    }
+  });
+  crossings.sort(function(a, b) { return a[0] - b[0]; });
+  var start = 0;
+  for (var i = 0; i < crossings.length && start < row.length; i++) {
+    // The first pixel whose centre is not left of this crossing.
+    var end = Math.max(start, Math.min(row.length, Math.ceil(crossings[i][0] - 0.5 - left)));
+    while (end > start && end - 0.5 + left >= crossings[i][0]) end--;
+    while (end < row.length && end + 0.5 + left < crossings[i][0]) end++;
+    if (rule === 'evenodd' ? (crossings.length - i) & 1 : winding) row.fill(1, start, end);
+    winding -= crossings[i][1];
+    start = end;
+  }
+}
+
 function passesCanvasClip(context, x, y) {
   for (var index = 0; index < context._clipPaths.length; index++) {
     var clip = context._clipPaths[index];
@@ -867,24 +894,46 @@ function rasterPath(context, stroke, rule, drawingPaths) {
   left = region[0]; top = region[1]; right = region[2]; bottom = region[3];
   if (right <= left || bottom <= top) return;
   var canvas = context.canvas._ensureNativeCanvas();
+  var style = stroke ? context.strokeStyle : context.fillStyle, clipped = context._clipPaths.length > 0;
+  var row = new Uint8Array(right - left);
+  function cover(y) {
+    row.fill(0);
+    if (stroke) paths.forEach(function(path) { coverCanvasRow([path], y + 0.5, left, row, 'nonzero'); });
+    else coverCanvasRow(paths, y + 0.5, left, row, rule);
+  }
+  function paint(x, y) {
+    return canvasStylePremultiplied(style, x, y, context.globalAlpha, context._transform, context.imageSmoothingEnabled);
+  }
+  var solid = !(style && style._pmjsStyle), rgba = solid ? paint(0, 0) : 0;
+  // Masks of Spine clipping polygons (Corruption of Belrand) are redrawn every frame.
+  if (solid && !clipped && (rgba & 255) === 255 && context.globalCompositeOperation === 'source-over') {
+    for (var line = top; line < bottom; line++) {
+      cover(line);
+      for (var from = row.indexOf(1), to; from >= 0; from = row.indexOf(1, to)) {
+        to = row.indexOf(0, from);
+        if (to < 0) to = row.length;
+        NativeHost.canvas.fillRect(canvas.handle, left + from, line, to - from, 1, rgba);
+      }
+    }
+    return;
+  }
   var pixels = new Uint8Array((right - left) * (bottom - top) * 4);
   var clipMask = new Uint8Array((right - left) * (bottom - top));
-  var style = stroke ? context.strokeStyle : context.fillStyle;
-  for (var y = top; y < bottom; y++) for (var x = left; x < right; x++) {
-    var px = x + 0.5, py = y + 0.5, covered = false;
-    if (stroke) {
-      covered = paths.some(function(path) { return pointInCanvasPaths([path], px, py, 'nonzero'); });
-    } else {
-      covered = pointInCanvasPaths(paths, px, py, rule);
+  if (!clipped) clipMask.fill(255);
+  for (var y = top; y < bottom; y++) {
+    cover(y);
+    for (var x = left; x < right; x++) {
+      var index = (y - top) * (right - left) + x - left;
+      if (clipped) {
+        if (!passesCanvasClip(context, x + 0.5, y + 0.5)) continue;
+        clipMask[index] = 255;
+      }
+      if (!row[x - left]) continue;
+      var offset = index * 4;
+      if (!solid) rgba = paint(x + 0.5, y + 0.5);
+      pixels[offset] = rgba >>> 24; pixels[offset + 1] = rgba >>> 16 & 255;
+      pixels[offset + 2] = rgba >>> 8 & 255; pixels[offset + 3] = rgba & 255;
     }
-    if (!passesCanvasClip(context, px, py)) continue;
-    var index = (y - top) * (right - left) + x - left;
-    clipMask[index] = 255;
-    if (!covered) continue;
-    var offset = index * 4;
-    var rgba = canvasStylePremultiplied(style, px, py, context.globalAlpha, context._transform, context.imageSmoothingEnabled);
-    pixels[offset] = rgba >>> 24; pixels[offset + 1] = rgba >>> 16 & 255;
-    pixels[offset + 2] = rgba >>> 8 & 255; pixels[offset + 3] = rgba & 255;
   }
   NativeHost.canvas.compositePixels(canvas.handle, left, top, right - left,
     bottom - top, pixels, clipMask, context.globalCompositeOperation, 1);

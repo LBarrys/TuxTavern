@@ -11,6 +11,10 @@ function drawing() {
   const paints = [], pixels = new Uint8Array(64 * 64 * 4);
   const realm = vm.createContext({ NativeHost: { runtime: { env: () => '' }, canvas: {
     paintCircle(handle, paint) { paints.push(paint); },
+    fillRect(handle, x, y, width, height, rgba) {
+      for (let i = 0; i < width * height; i++) pixels.set([rgba >>> 24, rgba >>> 16, rgba >>> 8, rgba],
+        ((y + Math.floor(i / width)) * 64 + x + i % width) * 4);
+    },
     compositePixels(handle, left, top, width, height, data) {
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
         pixels.set(data.subarray((y * width + x) * 4, (y * width + x + 1) * 4),

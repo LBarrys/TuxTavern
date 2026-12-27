@@ -47,6 +47,7 @@
   Object.assign(PMJS.pixi5, {
     registerRenderContract: registerRenderContract,
     nativeSource: nativeSource,
+    textureSource: textureSource,
     rejectRender: reject,
     registerRenderPreparation: function(prepare, release) {
       renderPreparations.push(prepare);
@@ -403,7 +404,8 @@
     inverse.push(-(inverse[0] * world.tx + inverse[2] * world.ty), -(inverse[1] * world.tx + inverse[3] * world.ty));
     var native, frame, left, top, width, height, sprite = false, rotation = 0;
     if (PIXI.Graphics && mask instanceof PIXI.Graphics && PMJS.pixi5.graphicsMask) {
-      var entry = PMJS.pixi5.graphicsMask(mask);
+      var entry = PMJS.pixi5.graphicsMask(mask, (Number(renderOwner && renderOwner.resolution) || 1) *
+        Math.max(Math.hypot(world.a, world.b), Math.hypot(world.c, world.d)));
       if (!entry) return null;
       native = nativeSource(entry.canvas);
       frame = [0, 0, entry.canvas.width, entry.canvas.height];

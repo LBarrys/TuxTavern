@@ -130,6 +130,9 @@ test('portable rectangle coverage and stroke outlines preserve fractional fills 
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
       pixels.set(data.subarray((y * width + x) * 4, (y * width + x + 1) * 4), ((top + y) * 8 + left + x) * 4);
   };
+  realm.NativeHost.canvas.fillRect = function(handle, x, y, width, height, rgba) {
+    for (let i = 0; i < width * height; i++) pixels[((y + Math.floor(i / width)) * 8 + x + i % width) * 4 + 3] = rgba & 255;
+  };
   const alpha = (x, y) => pixels[(y * 8 + x) * 4 + 3];
   context.fillStyle = 'red'; context.fillRect(0.25, 0.25, 1, 1);
   [alpha(0, 0), alpha(1, 0), alpha(0, 1), alpha(1, 1)].forEach((value, index) => {
@@ -370,6 +373,9 @@ test('portable curves and clipping materialize geometry once and preserve clip s
   realm.NativeHost.canvas.compositePixels = (handle, left, top, width, height, data) => {
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
       pixels.set(data.subarray((y * width + x) * 4, (y * width + x + 1) * 4), ((top + y) * 8 + left + x) * 4);
+  };
+  realm.NativeHost.canvas.fillRect = (handle, x, y, width, height, rgba) => {
+    for (let i = 0; i < width * height; i++) pixels[((y + Math.floor(i / width)) * 8 + x + i % width) * 4 + 3] = rgba & 255;
   };
   context.moveTo(1, 1); context.quadraticCurveTo(4, 7, 7, 1); context.closePath(); context.fill();
   assert.equal(pixels[(2 * 8 + 4) * 4 + 3], 255, 'curved interior must survive portable rendering');

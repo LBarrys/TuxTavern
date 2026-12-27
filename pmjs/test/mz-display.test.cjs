@@ -636,3 +636,21 @@ test('rectangle masks with a rectangular hole share one target and clear their h
     'begin 20', 201, 'clear 0,0,2,2', 'end']);
   assert.ok(!rows.some(row => row.kind === 6 && row.filter === 3), 'no alpha mask');
 });
+
+test('a Graphics mask is drawn no larger than it shows', () => {
+  // Corruption of Belrand clips 3000 px Spine art shown at a quarter of its size, every frame.
+  const f = harness(), c = f.context;
+  c.CanvasElement.prototype.getContext = () => ({ setTransform() {}, clearRect() {} });
+  const shape = new c.PIXI.Graphics();
+  shape.finishPoly = () => {};
+  shape.geometry.bounds = { minX: 0, minY: 0, maxX: 998, maxY: 498 };
+  shape.geometry.graphicsData = [];
+  const size = scale => {
+    const entry = c.PMJS.pixi5.graphicsMask(shape, scale);
+    return [entry.canvas.width, entry.canvas.height, entry.resolution];
+  };
+  assert.deepEqual(size(1), [1000, 500, 1]);
+  assert.deepEqual(size(3), [1000, 500, 1]);
+  assert.deepEqual(size(0.6), [1000, 500, 1]);
+  assert.deepEqual(size(0.23), [250, 125, 0.25]);
+});
