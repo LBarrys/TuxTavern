@@ -47,7 +47,7 @@ globalThis.fetch = function(url) {
       return;
     }
     var encoded = target.replace(/^file:\/\/\/game\//, '').replace(/^\.\//, '');
-    var path = blob ? '' : gameReadPath(decodeResourceUrlPath(encoded));
+    var path = blob ? '' : gameReadPath(decodeResourceUrlPath(encoded.split('#', 1)[0]));
     function deliver(bytes, error) {
       PMJS.tasks.enqueue(function() {
         if (error) { reject(error); return; }
@@ -143,7 +143,7 @@ XMLHttpRequest.prototype.send = function() {
     if (!binary) request.responseText = contents;
   }
   function requestPath() {
-    return gameReadPath(decodeResourceUrlPath(url.replace(/^file:\/\/\/game\//, '')));
+    return gameReadPath(decodeResourceUrlPath(url.split('#', 1)[0].replace(/^file:\/\/\/game\//, '')));
   }
   if (!this._async) {
     var contents = null;

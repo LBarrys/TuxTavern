@@ -518,3 +518,35 @@ test('file descriptors on game files append through the overlay, as DKTools\' er
   guest.closeSync(reader);
   assert.throws(() => guest.openSync('data/Missing.txt', 'r+'), { code: 'ENOENT' });
 });
+
+test('path append keeps writes through an existing overlay descriptor visible', t => {
+  const { guest, restart } = fixture(t);
+  const fd = guest.openSync('data/Original.txt', 'r+');
+  try {
+    guest.appendFileSync('DATA/original.txt', '!');
+    guest.writeSync(fd, 'O', 0, 'utf8');
+    assert.equal(guest.readFileSync('data/Original.txt', 'utf8'), 'Original!');
+    assert.equal(restart().readText('data/Original.txt'), 'Original!');
+  } finally { guest.closeSync(fd); }
+});
+
+test('a second append adds to the overlay file instead of rewriting it', t => {
+  const { guest, overlay } = fixture(t);
+  guest.appendFileSync('data/Original.txt', ' one');
+  const inode = fs.statSync(path.join(overlay, 'files/data/Original.txt')).ino;
+  guest.appendFileSync('data/Original.txt', ' two');
+  assert.equal(fs.statSync(path.join(overlay, 'files/data/Original.txt')).ino, inode);
+  assert.equal(guest.readFileSync('data/Original.txt', 'utf8'), 'original one two');
+});
+
+test('fetch and XMLHttpRequest ignore a URL fragment but keep an escaped #', async t => {
+  const { guest, context } = fixture(t);
+  guest.writeFileSync('data/Name#1.json', 'literal');
+  for (const url of ['data/Name%231.json#part', 'file:///game/data/Name%231.json#part']) {
+    assert.equal(await (await context.fetch(url)).text(), 'literal');
+    const request = new context.XMLHttpRequest();
+    request.open('GET', url, false);
+    request.send();
+    assert.equal(request.responseText, 'literal');
+  }
+});

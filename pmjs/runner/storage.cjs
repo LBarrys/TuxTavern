@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const hostProcess = process;
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const readerFinalizer = new FinalizationRegistry(descriptor => fs.closeSync(descriptor));
 
 function fileHandle(filename, flags, mode, changed = () => {}) {
@@ -35,7 +35,6 @@ function createStorage(root) {
   const saveRoot = path.resolve(root);
   makeDirectory(saveRoot);
   const canonicalRoot = fs.realpathSync(saveRoot);
-  let temporaryId = 0;
   // Advance before mutation attempts, including failures after partial changes.
   let mutationGeneration = 0;
 
@@ -200,10 +199,10 @@ function createStorage(root) {
         return;
       }
       if (flag !== 'w') throw Object.assign(new Error(`unsupported write flag: ${flag}`), { code: 'EINVAL' });
-      const temporary = `${destination}.tmp-${hostProcess.pid}-${++temporaryId}`;
-      let descriptor;
+      // Random, not the pid: a file left by a killed run must not block a later save.
+      const temporary = `${destination}.tmp-${randomBytes(8).toString('hex')}`;
+      let descriptor = fs.openSync(temporary, 'wx', 0o600);
       try {
-        descriptor = fs.openSync(temporary, 'wx', 0o600);
         fs.writeFileSync(descriptor, contents);
         fs.fsyncSync(descriptor);
         fs.closeSync(descriptor);
@@ -431,9 +430,10 @@ function createGameFilesystem(host, root) {
         }
         if ((flag === 'wx' || flag === 'ax') && host.exists(name)) throw error('EEXIST', name);
         if (flag === 'a') {
-          const previous = host.readBytes(name);
-          files.writeBytes(destination, previous === null
-            ? contents : Buffer.concat([Buffer.from(previous), Buffer.from(contents)]));
+          // Only the first append copies the game's own file; later ones add to that copy.
+          const previous = files.exists(destination) ? null : host.readBytes(name);
+          if (previous === null) files.writeBytes(destination, contents, { flag: 'a' });
+          else files.writeBytes(destination, Buffer.concat([Buffer.from(previous), Buffer.from(contents)]));
         } else {
           files.writeBytes(destination, contents, { flag: flag === 'ax' ? 'wx' : flag });
         }

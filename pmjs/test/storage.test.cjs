@@ -9,6 +9,14 @@ const { loadPmjsRuntime, runModule } = require('./helpers/runtime-context.cjs');
 const { createStorage, createGameFilesystem } = require('../runner/storage.cjs');
 const { temporaryDirectory } = require('./helpers/temp.cjs');
 
+test('a temporary file left by a killed run with the same pid does not block saving', () => {
+  const root = temporaryDirectory('pmjs-stale-temporary-');
+  fs.writeFileSync(path.join(root, `1.rpgsave.tmp-${process.pid}-1`), 'stale');
+  const storage = createStorage(root);
+  storage.writeText('1.rpgsave', 'saved');
+  assert.equal(storage.readText('1.rpgsave'), 'saved');
+});
+
 test('storage writes atomically and rejects paths outside its root', () => {
   const root = temporaryDirectory('pmjs-storage-');
   const storage = createStorage(root);
