@@ -78,6 +78,9 @@ class Platform {
 
  private:
   void recomputeLegacyInput();
+  bool displayLost() const { return waylandError_ && waylandError_(waylandDisplay_) != 0; }
+  void* waylandDisplay_ = nullptr;
+  int (*waylandError_)(void*) = nullptr;
   std::vector<WindowEvent> windowEvents_;
   SDL_Window* window_ = nullptr;
   SDL_Cursor* cursor_ = nullptr;

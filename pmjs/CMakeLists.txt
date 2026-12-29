@@ -236,6 +236,9 @@ if(BUILD_TESTING)
     SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
     PMJS_NATIVE_ADDON=$<TARGET_FILE:pmjs_native>
     ${NODE_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test/node-writable-filesystem.cjs)
+  add_test(NAME node-compositor-exit COMMAND ${CMAKE_COMMAND} -E env
+    PMJS_NATIVE_ADDON=$<TARGET_FILE:pmjs_native>
+    ${NODE_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test/node-compositor-exit.cjs)
   add_test(NAME node-async-loading COMMAND ${CMAKE_COMMAND} -E env
     SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
     PMJS_NATIVE_ADDON=$<TARGET_FILE:pmjs_native>

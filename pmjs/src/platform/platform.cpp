@@ -1,6 +1,7 @@
 #include "platform.hpp"
 
 #include <SDL.h>
+#include <SDL_syswm.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <dlfcn.h>
@@ -475,6 +476,14 @@ Platform::Platform(int width, int height, std::string title) {
     SDL_Quit();
     throw std::runtime_error(creationErrors);
   }
+  SDL_SysWMinfo windowInfo;
+  SDL_VERSION(&windowInfo.version);
+  if (SDL_GetWindowWMInfo(window_, &windowInfo) && windowInfo.subsystem == SDL_SYSWM_WAYLAND) {
+    // SDL loaded this library itself, out of dlsym's default scope.
+    void* library = dlopen("libwayland-client.so.0", RTLD_LAZY | RTLD_NOLOAD);
+    waylandDisplay_ = windowInfo.info.wl.display;
+    if (library) waylandError_ = reinterpret_cast<int (*)(void*)>(dlsym(library, "wl_display_get_error"));
+  }
   SDL_GetWindowSize(window_, &windowWidth_, &windowHeight_);
   const std::uint32_t windowFlags = SDL_GetWindowFlags(window_);
   windowFocused_ = (windowFlags & SDL_WINDOW_INPUT_FOCUS) != 0;
@@ -596,6 +605,8 @@ bool Platform::windowClosePending() const {
 }
 
 bool Platform::pollEvents() {
+  // When the compositor is gone (a logout, a crash), libdecor's dispatch inside SDL_PollEvent never returns.
+  if (displayLost()) return false;
   SDL_Event event;
   while (SDL_PollEvent(&event)) {
     if (event.type == SDL_QUIT) {
