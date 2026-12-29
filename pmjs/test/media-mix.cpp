@@ -48,6 +48,14 @@ void testVolumeAndMaster() {
   pmjs::mixVoiceInto(master, masterOut.data(), 1, 0.65F);
   CHECK(near(masterOut[0], 0.325F) && near(masterOut[1], 0.325F),
         "master volume scales mixed samples");
+
+  auto movie = constantVoice(8, 0.5F, -0.5F);
+  movie.isVideoTrack = true;
+  movie.volume = 0.5F;
+  float movieOut[2]{};
+  pmjs::mixVoiceInto(movie, movieOut, 1, 0.5F);
+  CHECK(near(movieOut[0], 0.25F) && near(movieOut[1], -0.25F),
+        "movie volume is independent of the Web Audio master gain");
 }
 
 void testStereoBalance() {
@@ -171,6 +179,12 @@ void testPitchAdvancement() {
   pmjs::mixVoiceInto(voice, output.data(), 1, 1.0F);
   CHECK(near(output[0], 1.0F) && near(output[1], -1.0F), "double pitch reads the first frame");
   CHECK(voice.positionFrame == 2, "double pitch advances two frames");
+
+  voice.pitch = 0;
+  float held[6]{};
+  pmjs::mixVoiceInto(voice, held, 3, 1.0F);
+  CHECK(held[0] == 3 && held[5] == -3 && voice.positionFrame == 2 && voice.playing,
+        "zero pitch repeats the current stereo sample");
 
   pmjs::VoiceMixState half;
   half.playing = true;
@@ -421,9 +435,18 @@ void testContextAutomation() {
   CHECK(near(property.renderBlock(11904, 12097).back(), 0.5, 1e-6),
         "property assignment does not insert an event into the active ramp");
   const auto last = property.value();
+  property.schedule(Kind::set, 0.4, 2, 24001.0 / 48000);
   property.cancel(1);
   CHECK(near(property.renderBlock(24001, 128).back(), last, 1e-6),
-        "cancelling an active endpoint retains the processed intrinsic value");
+        "cancelling an active endpoint and a later event retains the processed intrinsic value");
+  pmjs::GainAutomation shortRamp;
+  shortRamp.schedule(Kind::set, 0, 900.0 / 48000, 0);
+  shortRamp.schedule(Kind::linear, 1, 1100.0 / 48000, 0);
+  const double midway = shortRamp.renderBlock(0, 1024).back();
+  shortRamp.cancel(1100.0 / 48000);
+  CHECK(near(midway, 0.615, 1e-6) &&
+        near(shortRamp.renderBlock(1024, 128).front(), midway, 1e-6),
+        "cancelling a short ramp does not replay its recent anchor");
   pmjs::GainAutomation future;
   future.schedule(Kind::set, 0.5, 2, 0);
   future.schedule(Kind::linear, 0, 1, 0.5);

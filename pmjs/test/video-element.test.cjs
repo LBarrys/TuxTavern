@@ -67,16 +67,20 @@ test('paused seek polls until the target is decoded without resuming playback', 
   const { context } = makeHarness();
   const video = context.document.createElement('video'), calls = [];
   video.src = 'movies/Opening.mp4';
+  video.currentTime = 3;
   await context.PMJS.tasks.idle();
   context.NativeHost.media.updateVideo = (handle, time, pausedSeek) => {
     calls.push([handle, time, pausedSeek]);
-    return calls.length === 2;
+    return calls.length >= 2;
   };
-  video.currentTime = 3;
   assert.equal(context.PMJS.web.video.update(), 1);
   assert.equal(context.PMJS.web.video.update(), 0);
   assert.equal(context.PMJS.web.video.update(), 0);
   assert.deepEqual(calls, [[10, 3, true], [10, 3, true]]);
+  video.currentTime = video.duration + 1;
+  assert.equal(video.currentTime, video.duration);
+  assert.equal(context.PMJS.web.video.update(), 0);
+  assert.deepEqual(calls.at(-1), [10, video.duration, true]);
   assert.equal(video.paused, true);
 });
 
@@ -756,4 +760,65 @@ test('video completions settling during rendering wait until submission', async 
   await context.PMJS.tasks.idle();
   assert.equal(video.readyState, video.HAVE_ENOUGH_DATA);
   video.src = ''; context.PMJS.tasks.stop();
+});
+
+test('replaying from the pause at EOF suppresses the obsolete ended event', async () => {
+  const { context } = makeHarness();
+  const video = context.document.createElement('video');
+  video.src = 'movies/Opening.mp4';
+  await video.play();
+  const events = [];
+  video.onpause = () => { events.push('pause'); video.play(); };
+  video.onended = () => events.push('ended');
+  video.currentTime = video.duration;
+  assert.equal(context.PMJS.web.video.update(), 1);
+  assert.deepEqual(events, ['pause']);
+  assert.equal(video.currentTime, 0);
+  assert.equal(video.paused, false);
+});
+
+test('media property handlers retain their slot and are independent from ordinary listeners', () => {
+  const { context } = makeHarness();
+  const video = context.document.createElement('video'), events = [];
+  const shared = () => events.push('shared');
+  video.onloadeddata = () => events.push('old');
+  video.addEventListener('loadeddata', () => events.push('listener'));
+  video.addEventListener('loadeddata', shared);
+  video.onloadeddata = shared;
+  assert.equal(video.onloadeddata, shared);
+  video.dispatchEvent({ type: 'loadeddata' });
+  assert.deepEqual(events, ['shared', 'listener', 'shared']);
+  events.length = 0;
+  video.onloadeddata = null;
+  video.dispatchEvent({ type: 'loadeddata' });
+  assert.deepEqual(events, ['listener', 'shared']);
+});
+
+test('a play handler replacing the source cannot resolve the new playback before loading', async () => {
+  const { context } = makeHarness();
+  const video = context.document.createElement('video');
+  video.src = 'original.mp4';
+  let replacement;
+  video.onplay = () => {
+    context.NativeHost.media.loadVideoAsync = async () => { throw new Error('replacement failed'); };
+    video.src = 'replacement.mp4';
+    replacement = video.play();
+  };
+  await assert.rejects(video.play(), { name: 'AbortError' });
+  await assert.rejects(replacement, /replacement failed/);
+});
+
+test('the end of a video pauses it once before ended', async () => {
+  const { context } = makeHarness();
+  const video = context.document.createElement('video'), events = [];
+  video.src = 'movies/Opening.mp4';
+  await video.play();
+  video.onpause = () => events.push('pause');
+  video.onended = () => events.push('ended');
+  video.currentTime = video.duration;
+  context.PMJS.web.video.update();
+  video.pause();
+  assert.deepEqual(events, ['pause', 'ended']);
+  video.currentTime = 4;
+  assert.equal(video.ended, false);
 });
