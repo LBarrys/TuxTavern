@@ -42,7 +42,12 @@ fn check_embedded_glyphs() {
             "the build embeds a font of this machine: give every window \
              `default-font-family: \"{FAMILY}\"` and unset SLINT_DEFAULT_FONT"
         );
-        let characters: BTreeSet<char> = character_map(face).into_iter().collect();
+        // TuxTavern: not control characters. `Key.Escape` in the menus is U+001B, never drawn, and some
+        // system fonts have a glyph for it.
+        let characters: BTreeSet<char> = character_map(face)
+            .into_iter()
+            .filter(|character| !character.is_control())
+            .collect();
         for &character in &characters {
             assert!(
                 charmap.map(character).is_some(),

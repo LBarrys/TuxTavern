@@ -286,6 +286,8 @@ test('WOLF RPG Editor games run on an installed EasyWolf, on Wayland only', () =
   const manifest = read(`${root}/easywolf/crates/wolf-desktop/Cargo.toml`);
   ok('EasyWolf builds without X11', !/^\s*"x11"|^softbuffer = "/m.test(manifest) && !read(`${root}/easywolf/crates/wolf-desktop/src/lib.rs`).includes('with_x11'));
   ok('nor arboard on Linux, which always brings it', !/target_os = "linux"[^\n]*\n(?:[a-z][^\n]*\n)*arboard/.test(manifest) && !/^name = "x11-dl"/m.test(read(`${root}/easywolf/Cargo.lock`)));
+  // Key.Escape (U+001B) in the menus, for which some system fonts have a glyph, failed the build.
+  ok('and whatever fonts the machine has', /\.filter\(\|character\| !character\.is_control\(\)\)/.test(read(`${root}/easywolf/crates/wolf-ui/build.rs`)));
   // cpal alone knows ALSA only: silent on PipeWire without its ALSA plugin.
   ok('and with PulseAudio and PipeWire sound', /^cpal = .*"pulseaudio"/m.test(manifest) && /^name = "pulseaudio"/m.test(read(`${root}/easywolf/Cargo.lock`)));
   done();
