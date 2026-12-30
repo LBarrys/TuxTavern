@@ -62,6 +62,10 @@ function run(root, installed, pinned = false, status = 0) {
   return { calls: fs.readFileSync(log, 'utf8').trim().split('\n'), state, stderr: result.stderr };
 }
 
+test('apk.sh puts the installed TuxTavern back when the build packages cannot be installed', () => {
+  assert.match(fs.readFileSync(script, 'utf8'), /apk del -q tuxtavern [\s\S]*?then\n\s*\[ -z "\$installed" \] \|\| apk add -q tuxtavern@busylinux \|\| :\n\s*die "could not install/);
+});
+
 test('apk.sh asks for SDL2 build files by what they provide, so sdl2-compat systems can build', () => {
   assert.match(packages(), / build-base cmake samurai pkgconf git nodejs-dev linux-headers mesa-dev pc:sdl2 /);
   assert.doesNotMatch(packages(), /\bsdl2-dev\b/);
@@ -124,7 +128,10 @@ test('apk.sh -m builds mkxp-z with Alpine libraries and depends on what it links
 });
 
 test('apk.sh -w builds EasyWolf, with or without mkxp-z, and depends on what it links to and opens', () => {
-  for (const flags of [['-w'], ['-r', '-w']]) assert.match(packages(...flags), / rust cargo pc:alsa pc:libudev pc:fontconfig musl-utils /);
+  for (const flags of [['-w'], ['-r', '-w']]) assert.match(packages(...flags), / rust cargo so:libudev\.so\.1 pc:alsa pc:fontconfig musl-utils /);
+  // eudev-dev, the only pc:libudev, conflicts with libudev-zero.
+  assert.doesNotMatch(packages('-r', '-w'), /pc:libudev|eudev/);
+  assert.match(fs.readFileSync(path.join(path.dirname(script), '../easywolf/Cargo.lock'), 'utf8'), /name = "libudev-sys"\nversion = "[^"]+"\ndependencies/, 'from third_party/, not crates.io');
   assert.match(packages('-r', '-w'), / meson .* ruby-dev /);
   assert.doesNotMatch(packages('-w'), / meson /);
   assert.doesNotMatch(packages('-m'), / cargo /);

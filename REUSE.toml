@@ -139,6 +139,12 @@ SPDX-FileCopyrightText = "winit contributors"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
+path = ["easywolf/third_party/libudev-sys/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2015 David Cuddeback"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = ["easywolf/crates/wolf-ui/fonts/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "2015 Microsoft Corporation"

@@ -46,7 +46,7 @@ bundled) makedepends="$makedepends meson python3 bison ruby perl bash $(pc wayla
 esac
 [ -z "$ruby" ] || makedepends="$makedepends ruby-dev"
 if [ -n "$easywolf" ]; then
-	makedepends="$makedepends rust cargo $(pc alsa libudev fontconfig)"
+	makedepends="$makedepends rust cargo so:libudev.so.1 $(pc alsa fontconfig)"
 	# Opened at run time, so ldd does not list them.
 	depends="$depends so:libwayland-client.so.0 so:libwayland-egl.so.1 so:libxkbcommon.so.0"
 fi
@@ -68,6 +68,7 @@ trap 'apk del -q .tuxtavern-build 2>/dev/null || :; rm -rf "$WORK"' EXIT
 # shellcheck disable=SC2086
 if ! apk add -q --virtual .tuxtavern-build $makedepends; then
 	if [ -z "$installed" ] || ! apk del -q tuxtavern || ! apk add -q --virtual .tuxtavern-build $makedepends; then
+		[ -z "$installed" ] || apk add -q tuxtavern@busylinux || :
 		die "could not install $makedepends"
 	fi
 	printf 'apk.sh: removed tuxtavern %s, built against libraries Alpine has replaced; if this build fails, run apk.sh again\n' "$installed" >&2

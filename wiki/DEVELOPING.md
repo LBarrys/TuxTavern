@@ -51,7 +51,7 @@ development files are installed and writes that Ruby's library folders to `loadp
 `easywolf/` is EasyWolf's `master` at the commit in `easywolf/git-hash`: the crates the desktop player
 needs, without the Android and web players, tools, docs and CI, and without winit's X11 code. TuxTavern's
 changes: Wayland only (no X11 in winit, softbuffer or `event_loop`, no arboard on Linux) and cpal's
-PulseAudio output. Port upstream commits with `--directory=easywolf` as above, then `cargo metadata` in
+PulseAudio output; `third_party/libudev-sys` links `libudev.so.1` without its development files. Port upstream commits with `--directory=easywolf` as above, then `cargo metadata` in
 `easywolf/` to bring `Cargo.lock` along. `make easywolf` builds it into `BUILD/easywolf/stage`, installed
 as `lib/easywolf`. Its own tests: `cargo test --workspace` in `easywolf/`.
 

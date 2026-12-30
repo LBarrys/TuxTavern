@@ -1,0 +1,15 @@
+[package]
+name = "libudev-sys"
+version = "0.1.4"
+authors = ["David Cuddeback <david.cuddeback@gmail.com>"]
+build = "build.rs"
+links = "libudev"
+description = "FFI bindings to libudev"
+license = "MIT"
+repository = "https://github.com/dcuddeback/libudev-sys"
+
+[dependencies]
+libc = "0.2"
+
+[lints.rust]
+unexpected_cfgs = { level = "allow", check-cfg = ["cfg(hwdb)"] }

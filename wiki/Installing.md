@@ -64,7 +64,7 @@ apk add meson python3 bison ruby perl bash pc:SDL2_image pc:SDL2_ttf pc:openal p
   pc:vorbis pc:theora pc:fluidsynth pc:pixman-1 pc:openssl pc:yaml-0.1 pc:libffi pc:uchardet
 # MKXPZ=ruby also: ruby-dev
 # EasyWolf:
-apk add rust cargo pc:alsa pc:libudev pc:fontconfig
+apk add rust cargo so:libudev.so.1 pc:alsa pc:fontconfig
 ```
 
 ### Debian, Ubuntu
@@ -80,7 +80,7 @@ apt-get install meson python3 bison ruby perl libsdl2-image-dev libsdl2-ttf-dev 
   libyaml-dev libffi-dev libuchardet-dev
 # MKXPZ=ruby also: ruby-dev. MKXPZ=bundled instead: meson python3 bison ruby perl libwayland-dev wayland-protocols libxkbcommon-dev
 # EasyWolf:
-apt-get install cargo libasound2-dev libudev-dev libfontconfig-dev
+apt-get install cargo libasound2-dev libudev1 libfontconfig-dev
 ```
 
 ### Fedora (dnf) and openSUSE (zypper)
@@ -98,7 +98,7 @@ dnf install meson python3 bison ruby perl 'pkgconfig(SDL2_image)' 'pkgconfig(SDL
   'pkgconfig(libffi)' 'pkgconfig(uchardet)'
 # MKXPZ=ruby also: ruby-devel
 # EasyWolf:
-dnf install cargo 'pkgconfig(alsa)' 'pkgconfig(libudev)' 'pkgconfig(fontconfig)'
+dnf install cargo 'pkgconfig(alsa)' systemd-libs 'pkgconfig(fontconfig)'
 ```
 
 openSUSE: the same with `zypper install`, `ninja` for `ninja-build`, and `nodejs-default
