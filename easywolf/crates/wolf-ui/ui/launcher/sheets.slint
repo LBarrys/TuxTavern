@@ -1,0 +1,2316 @@
+//
+// The sheets of the launcher: the actions of a game (with its saves and patches), adding a game,
+// the details, the library options and the questions. Each one is a `Sheet` whose properties
+// `LauncherWindow` binds to its own, so that the host talks to the window alone.
+
+import { UserText } from "../user_text.slint";
+import { ArchiveBoxIcon, ArrowRightIcon, ChevronIcon, FloppyIcon, FolderIcon, GamepadGlyph, GearIcon, PencilIcon, PuzzleIcon, ResetArrowIcon, StarIcon, TrashIcon } from "../icons.slint";
+import { Thumb } from "game_card.slint";
+import { GameItem, Label, OptionItem, Pal, PatchItem, Spot } from "../palette.slint";
+import { ActionRow, Btn, CtaRow, Dot, FieldBox, IconBtn, LabelView, RowBox, SegmentedChoice, Sheet, SheetClose, SheetTitle, SourceActionRow, StepButton, Toggle, ZipBadge } from "../widgets.slint";
+
+export component ActionSheet inherits Sheet {
+    in-out property <GameItem> action-item;
+    in-out property <bool> action-open;
+    in-out property <bool> add-patch-open;
+    in-out property <GameItem> confirm-item;
+    in-out property <bool> confirm-remove-open;
+    in-out property <int> confirm-remove-patch;
+    in-out property <int> edit-icon-state;
+    in-out property <bool> edit-open;
+    in-out property <string> edit-title;
+    in-out property <string> edit-version;
+    callback export-saves(int);
+    callback extract-game(int);
+    // Whether the front end unpacks a `.zip` game in place: the sheet of such a game offers it.
+    in property <bool> extract-available: false;
+    // Work runs: the rows that would start more of it are dimmed, and say so when tapped.
+    in property <bool> is-importing: false;
+    // A game played out of a `.zip` file, which can be unpacked.
+    property <bool> zipped: root.action-item.source-label == "Archive" && !root.action-item.is-installable;
+    property <bool> extract-shown: root.extract-available && root.zipped && !root.focus-patches;
+    in property <string> favorite-row-text;
+    in-out property <bool> import-saves-open;
+    callback install-game(int);
+    callback launch-game(int);
+    callback move-patch-down(int, int);
+    callback move-patch-up(int, int);
+    callback open-game-settings(int);
+    callback open-package(int);
+    callback open-patches(int);
+    callback open-saves(int);
+    // Whether the front end packages games: the desktop's "Export / Package" row shows only then.
+    in property <bool> package-available: false;
+    in property <[PatchItem]> patch-items;
+    in property <bool> patches-any-enabled;
+    in property <bool> patches-available;
+    in-out property <int> patches-game;
+    callback reset-patches(int);
+    in property <bool> saves-available;
+    in property <bool> saves-can-undo;
+    in-out property <int> saves-game;
+    in property <string> saves-summary;
+    callback toggle-favorite(int);
+    callback toggle-patch(int, int);
+    callback undo-saves(int);
+
+    // The game sheet's measures. A window under 560 pixels high (a phone on its side) gets a closer
+    // set, so that a section can open with its foot in view; the grab handle belongs to the bottom
+    // sheet of a narrow window only.
+    property <bool> compact: root.height < 560px;
+
+    property <length> sheet-pad: root.compact ? 12px : 16px;
+
+    property <length> sheet-gap: root.compact ? 4px : 6px;
+
+    property <length> head-h: root.compact ? 44px : 48px;
+
+    property <length> play-h: root.compact ? 44px : 46px;
+
+    property <length> remove-h: root.compact ? 40px : 44px;
+
+    property <length> reset-h: 40px;
+
+    // On a short window the open patches take the room of the launch and settings rows, so that the
+    // list shows its rows (two at the least) and the sheet needs no scrolling.
+    property <bool> focus-patches: root.compact && root.patches-game >= 0;
+
+    // The launch button, then the rows of the settings, the favorite and the details, and two gaps.
+    property <length> top-rows-h: root.focus-patches ? 0px : root.play-h + 3 * root.head-h + 2 * root.sheet-gap + (root.package-available ? root.head-h + root.sheet-gap : 0px) + (root.extract-shown ? root.head-h + root.sheet-gap : 0px);
+
+    // What the sheet holds besides the patch list when the patches are open: its padding, the rows
+    // (the game, the launch button, the settings, two section headers, the removal) and the gaps
+    // between them, the patches' own header line and gaps, and the reset button while it shows.
+    property <length> sheet-rest-h: 2 * root.sheet-pad + (root.wide ? 0px : 6px) + 44px + root.top-rows-h + 2 * root.head-h + root.remove-h + (root.wide ? 5 : 6) * root.sheet-gap + 3 * root.sheet-gap + 32px + (root.patches-any-enabled ? root.reset-h : 0px);
+
+    // The patch list of the game sheet: up to four rows, fewer when the window has no room for them
+    // beside the rest of the sheet, and one row at the least; then it scrolls.
+    property <length> patch-list-h: Math.max(64px, Math.min(Math.min(Math.max(1, root.patch-items.length), 4) * 64px, root.height - 24px - root.sheet-rest-h));
+
+    // Where the game sheet's scrolled content ends: the viewport's place when its foot shows.
+    property <length> sheet-end-y: Math.min(0px, sheet-flick.height - sheet-col.preferred-height);
+
+    // The width of a patch's controls, from its right edge.
+    property <length> patch-pad: 8px;
+
+    property <length> patch-gap: 4px;
+
+    // The controls of patch row `index`, in window pixels: the switch, up, down and remove.
+    public function patch-remove-spot(index: int) -> Spot {
+        return { x: patch-list.absolute-position.x + patch-list.width - root.patch-pad - 22px, y: patch-list.absolute-position.y + index * 64px + 32px + patch-list.content-y };
+    }
+
+    public function patch-down-spot(index: int) -> Spot {
+        return { x: patch-list.absolute-position.x + patch-list.width - root.patch-pad - 44px - root.patch-gap - 22px, y: patch-list.absolute-position.y + index * 64px + 32px + patch-list.content-y };
+    }
+
+    public function patch-up-spot(index: int) -> Spot {
+        return { x: patch-list.absolute-position.x + patch-list.width - root.patch-pad - 2 * (44px + root.patch-gap) - 22px, y: patch-list.absolute-position.y + index * 64px + 32px + patch-list.content-y };
+    }
+
+    public function patch-switch-spot(index: int) -> Spot {
+        return { x: patch-list.absolute-position.x + patch-list.width - root.patch-pad - 3 * (44px + root.patch-gap) - 26px, y: patch-list.absolute-position.y + index * 64px + 32px + patch-list.content-y };
+    }
+
+    // Keeps the game sheet's scroll in range as its sections open and close: an opening section is
+    // brought into view (the sheet scrolls to its foot), a closing one lets the sheet fall back.
+    function settle-sheet(reveal: bool) {
+        sheet-flick.content-y = reveal ? root.sheet-end-y : Math.max(root.sheet-end-y, Math.min(0px, sheet-flick.content-y));
+    }
+
+    changed saves-game => {
+        root.settle-sheet(root.saves-game >= 0);
+    }
+
+    changed patches-game => {
+        root.settle-sheet(root.patches-game >= 0);
+    }
+
+    changed patch-list-h => {
+        root.settle-sheet(root.patches-game >= 0);
+    }
+
+    changed action-open => {
+        if (root.action-open) {
+            sheet-flick.content-y = 0px;
+        }
+    }
+    out property <Spot> favorite-row-spot: favorite-row.spot;
+    out property <Spot> edit-row-spot: edit-row.spot;
+    out property <Spot> package-row-spot: package-row.spot;
+    out property <bool> package-row-shown: package-row.visible;
+
+    // The patch list scrolls over at least its own height, so its empty note sits at the top.
+    out property <bool> patch-list-fills: patch-list.content-height >= patch-list.height;
+    out property <Spot> play-spot: play-row.spot;
+    out property <Spot> game-settings-row-spot: game-settings-row.spot;
+    out property <Spot> saves-row-spot: saves-row.spot;
+    out property <Spot> patches-row-spot: patches-row.spot;
+    out property <Spot> remove-row-spot: remove-row.spot;
+    out property <Spot> export-spot: export-row.spot;
+    out property <Spot> import-spot: import-row.spot;
+    out property <Spot> undo-spot: undo-row.spot;
+
+    // What the game sheet's rows show now: for a test, and for the front end's hints.
+    out property <string> play-row-text: play-row.text;
+
+    out property <bool> game-settings-row-shown: game-settings-row.visible;
+
+    out property <bool> saves-row-shown: saves-row.visible;
+
+    out property <bool> patches-row-shown: patches-row.visible;
+    out property <Spot> add-patch-spot: add-patch-btn.spot;
+    out property <Spot> reset-patches-spot: reset-patches-btn.spot;
+
+    open: root.action-open || root.saves-game >= 0 || root.patches-game >= 0;
+    card-height: sheet-col.preferred-height;
+    dismiss => {
+        root.action-open = false;
+        root.saves-game = -1;
+        root.patches-game = -1;
+        root.import-saves-open = false;
+        root.add-patch-open = false;
+        root.confirm-remove-patch = -1;
+    }
+    // The sheet scrolls when the window is too short for all it holds (a phone on its side).
+    sheet-flick := Flickable {
+        content-width: self.width;
+        content-height: sheet-col.preferred-height;
+        sheet-col := VerticalLayout {
+            padding: root.sheet-pad;
+            spacing: root.sheet-gap;
+            alignment: start;
+            // The grab handle.
+            if !root.wide: HorizontalLayout {
+                height: 6px;
+                alignment: center;
+                Rectangle {
+                    width: 36px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: Pal.outline-hover;
+                }
+            }
+            // The game: its icon, its name and where it is, and the way out.
+            HorizontalLayout {
+                height: 44px;
+                spacing: 12px;
+                Thumb {
+                    width: 44px;
+                    height: 44px;
+                    game: root.action-item;
+                }
+                SheetTitle {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    label: root.action-item.title;
+                    subtitle: root.action-item.path;
+                }
+                if root.zipped: VerticalLayout {
+                    alignment: center;
+                    ZipBadge { }
+                }
+                VerticalLayout {
+                    alignment: start;
+                    SheetClose {
+                        clicked => {
+                            root.action-open = false;
+                            root.saves-game = -1;
+                            root.patches-game = -1;
+                            root.import-saves-open = false;
+                            root.add-patch-open = false;
+                            root.confirm-remove-patch = -1;
+                        }
+                    }
+                }
+            }
+            play-row := CtaRow {
+                opacity: root.is-importing ? 0.55 : 1.0;
+                visible: !root.focus-patches;
+                height: root.focus-patches ? 0px : root.play-h;
+                text: root.action-item.is-installable ? "Install Game" : "Play";
+                note: root.action-item.is-installable ? "Unpack archive to library" : root.action-item.engine-label;
+                clicked => {
+                    if (root.action-item.is-installable) {
+                        root.install-game(root.action-item.id);
+                    } else {
+                        root.launch-game(root.action-item.id);
+                    }
+                    root.action-open = false;
+                    root.saves-game = -1;
+                    root.patches-game = -1;
+                }
+            }
+            // Extract Game: unpacks the `.zip` into a folder of its own, keeping the game's name.
+            extract-row := RowBox {
+                opacity: root.is-importing ? 0.55 : 1.0;
+                visible: root.extract-shown;
+                height: root.extract-shown ? root.head-h : 0px;
+                clicked => {
+                    root.action-open = false;
+                    root.saves-game = -1;
+                    root.patches-game = -1;
+                    root.extract-game(root.action-item.id);
+                }
+                VerticalLayout {
+                    alignment: center;
+                    ArchiveBoxIcon {
+                        fg: Pal.text;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    Text {
+                        text: "Extract Game";
+                        color: Pal.text;
+                        font-size: 14px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "Unpack .zip into a folder for faster startup & patching";
+                        color: Pal.muted;
+                        font-size: 11.5px;
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    ArrowRightIcon {
+                        fg: Pal.muted;
+                    }
+                }
+            }
+            game-settings-row := RowBox {
+                visible: !root.focus-patches && !root.action-item.is-installable;
+                height: (root.focus-patches || root.action-item.is-installable) ? 0px : root.head-h;
+                clicked => {
+                    root.action-open = false;
+                    root.saves-game = -1;
+                    root.patches-game = -1;
+                    root.open-game-settings(root.action-item.id);
+                }
+                VerticalLayout {
+                    alignment: center;
+                    GearIcon { }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    Text {
+                        text: "Game Settings";
+                        color: Pal.text;
+                        font-size: 14px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "Custom display, controls and audio for this game";
+                        color: Pal.muted;
+                        font-size: 11.5px;
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    ArrowRightIcon {
+                        fg: Pal.muted;
+                    }
+                }
+            }
+            // Favorite: stars the game, or takes the star away. The sheet stays, showing the other.
+            favorite-row := RowBox {
+                visible: !root.focus-patches && !root.action-item.is-installable;
+                height: (root.focus-patches || root.action-item.is-installable) ? 0px : root.head-h;
+                clicked => {
+                    root.toggle-favorite(root.action-item.id);
+                }
+                VerticalLayout {
+                    alignment: center;
+                    StarIcon {
+                        size: 16px;
+                        filled: root.action-item.is-favorite;
+                        fg: Pal.amber;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    UserText {
+                        text: root.favorite-row-text;
+                        color: Pal.text;
+                        font-size: 14px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    UserText {
+                        text: root.action-item.is-favorite ? "Take this game off your favorites" : "Pin this game to your favorites";
+                        color: Pal.muted;
+                        font-size: 11.5px;
+                        overflow: elide;
+                    }
+                }
+            }
+            // Edit Details: the title, the version label and the icon the library shows.
+            edit-row := RowBox {
+                visible: !root.focus-patches && !root.action-item.is-installable;
+                height: (root.focus-patches || root.action-item.is-installable) ? 0px : root.head-h;
+                clicked => {
+                    root.edit-title = root.action-item.title.text;
+                    root.edit-version = root.action-item.version-label;
+                    root.edit-icon-state = 0;
+                    root.action-open = false;
+                    root.saves-game = -1;
+                    root.patches-game = -1;
+                    root.edit-open = true;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    PencilIcon { }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    Text {
+                        text: "Edit Details";
+                        color: Pal.text;
+                        font-size: 14px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "Change the title, version and icon shown here";
+                        color: Pal.muted;
+                        font-size: 11.5px;
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    ArrowRightIcon {
+                        fg: Pal.muted;
+                    }
+                }
+            }
+            // Export / Package: opens the sheet that builds standalone versions of the game.
+            package-row := RowBox {
+                visible: root.package-available && !root.focus-patches && !root.action-item.is-installable;
+                height: (root.package-available && !root.focus-patches && !root.action-item.is-installable) ? root.head-h : 0px;
+                clicked => {
+                    root.action-open = false;
+                    root.saves-game = -1;
+                    root.patches-game = -1;
+                    root.open-package(root.action-item.id);
+                }
+                VerticalLayout {
+                    alignment: center;
+                    ArchiveBoxIcon {
+                        fg: Pal.text;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    Text {
+                        text: "Export / Package...";
+                        color: Pal.text;
+                        font-size: 14px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "Build Windows, Linux, macOS, Android and Web versions";
+                        color: Pal.muted;
+                        font-size: 11.5px;
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    ArrowRightIcon {
+                        fg: Pal.muted;
+                    }
+                }
+            }
+            // Saves Manager: a header that opens its body in place.
+            VerticalLayout {
+                spacing: 0px;
+                saves-row := RowBox {
+                    opacity: root.is-importing ? 0.55 : 1.0;
+                    visible: root.saves-available && !root.action-item.is-installable;
+                    height: (root.saves-available && !root.action-item.is-installable) ? root.head-h : 0px;
+                    clicked => {
+                        if (root.saves-game >= 0) {
+                            root.saves-game = -1;
+                            root.import-saves-open = false;
+                        } else {
+                            root.patches-game = -1;
+                            root.add-patch-open = false;
+                            root.confirm-remove-patch = -1;
+                            root.open-saves(root.action-item.id);
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        FloppyIcon {
+                            fg: Pal.text;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Saves Manager";
+                        color: Pal.text;
+                        font-size: 15px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 22px;
+                            width: saves-badge.preferred-width + 16px;
+                            border-radius: 6px;
+                            background: Pal.amber-tint;
+                            saves-badge := UserText {
+                                x: 8px;
+                                height: parent.height;
+                                text: root.action-item.saves-count + (root.action-item.saves-count == 1 ? " Save" : " Saves");
+                                color: Pal.amber;
+                                font-size: 12px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        ChevronIcon {
+                            up: root.saves-game >= 0;
+                            fg: Pal.muted;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    visible: root.saves-game >= 0;
+                    height: root.saves-game >= 0 ? root.sheet-gap + 40px + root.sheet-gap + 32px : 0px;
+                    padding-top: root.sheet-gap;
+                    spacing: root.sheet-gap;
+                    alignment: start;
+                    HorizontalLayout {
+                        height: 40px;
+                        spacing: 8px;
+                        export-row := IconBtn {
+                            horizontal-stretch: 1;
+                            text: "Export ZIP";
+                            clicked => {
+                                root.export-saves(root.saves-game);
+                            }
+                            ArchiveBoxIcon {
+                                fg: Pal.text;
+                            }
+                        }
+                        import-row := IconBtn {
+                            horizontal-stretch: 1;
+                            text: "Import Saves";
+                            clicked => {
+                                root.import-saves-open = true;
+                            }
+                            FolderIcon {
+                                fg: Pal.text;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        height: 32px;
+                        spacing: 8px;
+                        UserText {
+                            horizontal-stretch: 1;
+                            text: root.saves-summary;
+                            color: Pal.muted;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        undo-row := IconBtn {
+                            width: 156px;
+                            flat: true;
+                            text: "Undo Last Import";
+                            font-size: 12px;
+                            weight: 600;
+                            fg: root.saves-can-undo ? Pal.amber : Pal.dim;
+                            enabled: root.saves-can-undo;
+                            clicked => {
+                                root.undo-saves(root.saves-game);
+                            }
+                            ResetArrowIcon {
+                                fg: root.saves-can-undo ? Pal.amber : Pal.dim;
+                            }
+                        }
+                    }
+                }
+            }
+            // Patch Manager: the same, with the patches listed in its body.
+            VerticalLayout {
+                spacing: 0px;
+                patches-row := RowBox {
+                    opacity: root.is-importing ? 0.55 : 1.0;
+                    visible: root.patches-available && !root.action-item.is-installable;
+                    height: (root.patches-available && !root.action-item.is-installable) ? root.head-h : 0px;
+                    clicked => {
+                        if (root.patches-game >= 0) {
+                            root.patches-game = -1;
+                            root.add-patch-open = false;
+                            root.confirm-remove-patch = -1;
+                        } else {
+                            root.saves-game = -1;
+                            root.import-saves-open = false;
+                            root.open-patches(root.action-item.id);
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        PuzzleIcon {
+                            fg: Pal.text;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Patch Manager";
+                        color: Pal.text;
+                        font-size: 15px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 22px;
+                            width: patches-badge.preferred-width + 16px;
+                            border-radius: 6px;
+                            background: Pal.surface;
+                            border-width: 1px;
+                            border-color: Pal.outline;
+                            patches-badge := UserText {
+                                x: 8px;
+                                height: parent.height;
+                                text: root.action-item.patches-count + " Active";
+                                color: Pal.muted;
+                                font-size: 12px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        ChevronIcon {
+                            up: root.patches-game >= 0;
+                            fg: Pal.muted;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    visible: root.patches-game >= 0;
+                    height: root.patches-game >= 0 ? root.sheet-gap + 32px + root.sheet-gap + root.patch-list-h + root.sheet-gap + (root.patches-any-enabled ? root.reset-h : 0px) : 0px;
+                    padding-top: root.sheet-gap;
+                    spacing: root.sheet-gap;
+                    alignment: start;
+                    HorizontalLayout {
+                        height: 32px;
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "LOADED PACKAGES";
+                            color: Pal.dim;
+                            font-size: 11px;
+                            font-weight: 700;
+                            letter-spacing: 0.8px;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            add-patch-btn := Btn {
+                                text: "+ Add patch";
+                                primary: true;
+                                font-size: 12px;
+                                radius: 14px;
+                                width: 108px;
+                                height: 28px;
+                                clicked => {
+                                    root.add-patch-open = true;
+                                }
+                            }
+                        }
+                    }
+                    patch-list := Flickable {
+                        height: root.patch-list-h;
+                        content-height: Math.max(self.height, root.patch-items.length * 64px);
+                        if root.patch-items.length == 0: Text {
+                            x: 0px;
+                            y: 6px;
+                            width: parent.width;
+                            text: "This game has no patches. Add one from a patch folder or a .zip / .7z / .rar file.";
+                            color: Pal.muted;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            vertical-alignment: top;
+                        }
+                        for patch[i] in root.patch-items: Rectangle {
+                            y: i * 64px;
+                            height: 64px;
+                            width: parent.width;
+                            Rectangle {
+                                y: 2px;
+                                height: parent.height - 4px;
+                                border-radius: 8px;
+                                background: Pal.surface;
+                                border-width: 1px;
+                                border-color: Pal.outline;
+                            }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: root.patch-pad;
+                                spacing: root.patch-gap;
+                                // Where the patch is in the order: #1 is applied first.
+                                UserText {
+                                    width: 26px;
+                                    text: "#" + (patch.order + 1);
+                                    color: Pal.muted;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+                                    LabelView {
+                                        label: patch.name;
+                                        font-size: 14px;
+                                        weight: 600;
+                                    }
+                                    UserText {
+                                        text: (patch.enabled ? "Active" : "Disabled") + " - Priority " + (patch.order + 1) + " of " + root.patch-items.length;
+                                        color: patch.enabled ? Pal.text : Pal.dim;
+                                        font-size: 11.5px;
+                                        overflow: elide;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Toggle {
+                                        on: patch.enabled;
+                                        clicked => {
+                                            root.toggle-patch(root.patches-game, patch.id);
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    StepButton {
+                                        icon: 0;
+                                        enabled: patch.order > 0;
+                                        clicked => {
+                                            root.move-patch-up(root.patches-game, patch.id);
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    StepButton {
+                                        icon: 1;
+                                        enabled: patch.order + 1 < root.patch-items.length;
+                                        clicked => {
+                                            root.move-patch-down(root.patches-game, patch.id);
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    StepButton {
+                                        icon: 2;
+                                        fg: Pal.danger;
+                                        clicked => {
+                                            root.confirm-remove-patch = patch.id;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    reset-patches-btn := Btn {
+                        visible: root.patches-any-enabled;
+                        height: root.patches-any-enabled ? root.reset-h : 0px;
+                        text: "Reset to original";
+                        font-size: 13px;
+                        clicked => {
+                            root.reset-patches(root.patches-game);
+                        }
+                    }
+                }
+            }
+            remove-row := RowBox {
+                opacity: root.is-importing ? 0.55 : 1.0;
+                height: root.remove-h;
+                danger: true;
+                clicked => {
+                    root.confirm-item = root.action-item;
+                    root.action-open = false;
+                    root.saves-game = -1;
+                    root.patches-game = -1;
+                    root.confirm-remove-open = true;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TrashIcon {
+                        fg: Pal.danger;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Remove from Library";
+                    color: Pal.danger;
+                    font-size: 14px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                UserText {
+                    text: root.action-item.is-installable ? "Delete archive" : root.action-item.source-label == "Archive" ? "Deletes .zip \u{2022} keeps saves" : "Deletes files \u{2022} keeps saves";
+                    color: Pal.dim;
+                    font-size: 11.5px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export component AddGameSheet inherits Sheet {
+    callback add-game-file();
+    callback add-game-folder();
+    in-out property <bool> add-open;
+    in property <string> home;
+    out property <Spot> add-folder-spot: add-folder-row.spot;
+    out property <Spot> add-file-spot: add-file-row.spot;
+
+    open: root.add-open;
+    card-height: 20px + 32px + 8px + (root.home != "" ? 36px : 0px) + 2 * 64px + 8px + 20px;
+    dismiss => {
+        root.add-open = false;
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        HorizontalLayout {
+            height: 32px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Dot {
+                    size: 8px;
+                    fg: Pal.primary;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: "Add Game Source";
+                color: Pal.text;
+                font-size: 18px;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            SheetClose {
+                clicked => {
+                    root.add-open = false;
+                }
+            }
+        }
+        if root.home != "": UserText {
+            text: root.home;
+            color: Pal.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        add-folder-row := SourceActionRow {
+            height: 64px;
+            text: "Pick Game Folder";
+            hint: "Direct directory containing Game.exe / Data.wolf";
+            clicked => {
+                root.add-open = false;
+                root.add-game-folder();
+            }
+            FolderIcon {
+                fg: Pal.text;
+            }
+        }
+        add-file-row := SourceActionRow {
+            height: 64px;
+            text: "Pick Archive (.zip / .7z / .rar)";
+            hint: "Or a Data.wolf file. Extracts and configures automatically";
+            clicked => {
+                root.add-open = false;
+                root.add-game-file();
+            }
+            ArchiveBoxIcon {
+                fg: Pal.text;
+            }
+        }
+    }
+}
+
+export component DetailsSheet inherits Sheet {
+    // A cursor is in one of the sheet's fields: the keyboard is up.
+    out property <bool> text-focused: title-field.focused || version-field.focused;
+    in-out property <GameItem> action-item;
+    callback change-icon();
+    in property <image> edit-icon;
+    in-out property <int> edit-icon-state;
+    in-out property <bool> edit-open;
+    in-out property <string> edit-title;
+    in-out property <string> edit-version;
+    callback save-details(int);
+    out property <Spot> title-field-spot: title-field.spot;
+    out property <Spot> version-field-spot: version-field.spot;
+    out property <Spot> change-icon-spot: change-icon-btn.spot;
+    out property <Spot> reset-icon-spot: reset-icon-btn.spot;
+    out property <Spot> save-details-spot: save-details-btn.spot;
+    out property <Spot> cancel-details-spot: cancel-details-btn.spot;
+
+    wide: true;
+    open: root.edit-open;
+    card-height: 20px + 32px + 6 * 8px + 24px + 24px + 60px + 60px + 52px + 44px + 20px;
+    dismiss => {
+        root.edit-open = false;
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        HorizontalLayout {
+            height: 32px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Dot {
+                    size: 8px;
+                    fg: Pal.primary;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: "Edit Details";
+                color: Pal.text;
+                font-size: 18px;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            SheetClose {
+                clicked => {
+                    root.edit-open = false;
+                }
+            }
+        }
+        // The engine that runs the game: found by the library, so only read here.
+        HorizontalLayout {
+            height: 24px;
+            Rectangle {
+                width: engine-text.preferred-width + 20px;
+                border-radius: 6px;
+                background: Pal.surface-well;
+                border-width: 1px;
+                border-color: Pal.outline;
+                engine-text := UserText {
+                    x: 10px;
+                    height: parent.height;
+                    text: "Engine: " + root.action-item.engine-label;
+                    color: Pal.muted;
+                    font-size: 11.5px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+        // The controls the game reads, found by looking through its events: what the touch pad
+        // shows and what a controller needs.
+        HorizontalLayout {
+            height: 24px;
+            Rectangle {
+                width: min(controls-text.preferred-width + 20px, parent.width);
+                border-radius: 6px;
+                background: Pal.surface-well;
+                border-width: 1px;
+                border-color: Pal.outline;
+                controls-text := UserText {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    height: parent.height;
+                    text: "Controls: " + (root.action-item.controls-label == "" ? "found after the first launch" : root.action-item.controls-label);
+                    color: Pal.muted;
+                    font-size: 11.5px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+        VerticalLayout {
+            height: 60px;
+            spacing: 4px;
+            Text {
+                height: 16px;
+                text: "Title";
+                color: Pal.muted;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            title-field := FieldBox {
+                placeholder: "The game's own title";
+                text <=> root.edit-title;
+            }
+        }
+        VerticalLayout {
+            height: 60px;
+            spacing: 4px;
+            Text {
+                height: 16px;
+                text: "Game Version";
+                color: Pal.muted;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            version-field := FieldBox {
+                placeholder: "e.g. 1.05";
+                text <=> root.edit-version;
+            }
+        }
+        HorizontalLayout {
+            height: 52px;
+            spacing: 8px;
+            if root.edit-icon-state == 1: Rectangle {
+                width: 52px;
+                height: 52px;
+                background: Pal.surface-well;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Pal.outline;
+                clip: true;
+                Image {
+                    source: root.edit-icon;
+                    image-rendering: pixelated;
+                    image-fit: contain;
+                    x: 2px;
+                    y: 2px;
+                    width: parent.width - 4px;
+                    height: parent.height - 4px;
+                }
+            }
+            if root.edit-icon-state == 2: Rectangle {
+                width: 52px;
+                height: 52px;
+                background: Pal.surface-well;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Pal.outline;
+                GamepadGlyph {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+            if root.edit-icon-state == 0: Thumb {
+                width: 52px;
+                height: 52px;
+                game: root.action-item;
+            }
+            change-icon-btn := Btn {
+                text: "Change Icon";
+                font-size: 13px;
+                horizontal-stretch: 1;
+                clicked => {
+                    root.change-icon();
+                }
+            }
+            reset-icon-btn := Btn {
+                text: "Reset Icon";
+                font-size: 13px;
+                horizontal-stretch: 1;
+                clicked => {
+                    root.edit-icon-state = 2;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            cancel-details-btn := Btn {
+                text: "Cancel";
+                horizontal-stretch: 1;
+                clicked => {
+                    root.edit-open = false;
+                }
+            }
+            save-details-btn := Btn {
+                text: "Save Changes";
+                primary: true;
+                horizontal-stretch: 1;
+                clicked => {
+                    root.save-details(root.action-item.id);
+                    root.edit-open = false;
+                }
+            }
+        }
+    }
+}
+
+export component OptionsSheet inherits Sheet {
+    callback option-selected(int);
+    in property <[OptionItem]> options;
+    in-out property <bool> options-open;
+
+    public function option-spot(index: int) -> Spot {
+        return { x: options-list.absolute-position.x + options-list.width / 2, y: options-list.absolute-position.y + index * 64px + 28px };
+    }
+
+    open: root.options-open;
+    card-height: 20px + 30px + root.options.length * 64px + 56px + 12px;
+    dismiss => {
+        root.options-open = false;
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        Text {
+            text: "Library options";
+            color: Pal.text;
+            font-size: 19px;
+            font-weight: 700;
+        }
+        options-list := VerticalLayout {
+            spacing: 8px;
+            for option[i] in root.options: ActionRow {
+                text: option.label;
+                hint: option.detail;
+                clicked => {
+                    root.options-open = false;
+                    root.option-selected(i);
+                }
+            }
+        }
+        Btn {
+            text: "Close";
+            clicked => {
+                root.options-open = false;
+            }
+        }
+    }
+}
+
+export component ImportSavesSheet inherits Sheet {
+    callback import-saves-file(int);
+    callback import-saves-folder(int);
+    in-out property <bool> import-saves-open;
+    in-out property <int> saves-game;
+    out property <Spot> import-folder-spot: import-folder-row.spot;
+    out property <Spot> import-file-spot: import-file-row.spot;
+
+    open: root.saves-game >= 0 && root.import-saves-open;
+    card-height: 20px + 60px + 3 * 64px + 12px;
+    dismiss => {
+        root.import-saves-open = false;
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        Text {
+            text: "Import saves";
+            color: Pal.text;
+            font-size: 19px;
+            font-weight: 700;
+        }
+        Text {
+            text: "Pick the folder or the .zip that holds the saves. Your current saves are kept as a backup.";
+            color: Pal.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        import-folder-row := ActionRow {
+            text: "Folder";
+            clicked => {
+                root.import-saves-open = false;
+                root.import-saves-folder(root.saves-game);
+            }
+        }
+        import-file-row := ActionRow {
+            text: "Zip file";
+            clicked => {
+                root.import-saves-open = false;
+                root.import-saves-file(root.saves-game);
+            }
+        }
+        Btn {
+            text: "Cancel";
+            clicked => {
+                root.import-saves-open = false;
+            }
+        }
+    }
+}
+
+export component AddPatchSheet inherits Sheet {
+    callback add-patch-file(int);
+    callback add-patch-folder(int);
+    in-out property <bool> add-patch-open;
+    in-out property <int> patches-game;
+    out property <Spot> add-patch-folder-spot: add-patch-folder-row.spot;
+    out property <Spot> add-patch-file-spot: add-patch-file-row.spot;
+
+    open: root.patches-game >= 0 && root.add-patch-open;
+    card-height: 20px + 60px + 3 * 64px + 12px;
+    dismiss => {
+        root.add-patch-open = false;
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        Text {
+            text: "Add a patch";
+            color: Pal.text;
+            font-size: 19px;
+            font-weight: 700;
+        }
+        Text {
+            text: "Pick a patch folder or a .zip / .7z / .rar file to apply over this game.";
+            color: Pal.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        add-patch-folder-row := ActionRow {
+            text: "Patch folder";
+            clicked => {
+                root.add-patch-open = false;
+                root.add-patch-folder(root.patches-game);
+            }
+        }
+        add-patch-file-row := ActionRow {
+            text: "Zip file";
+            clicked => {
+                root.add-patch-open = false;
+                root.add-patch-file(root.patches-game);
+            }
+        }
+        Btn {
+            text: "Cancel";
+            clicked => {
+                root.add-patch-open = false;
+            }
+        }
+    }
+}
+
+export component ConfirmRemoveSheet inherits Sheet {
+    in-out property <GameItem> confirm-item;
+    in-out property <bool> confirm-remove-open;
+    callback remove-game(int);
+    out property <Spot> confirm-remove-spot: confirm-remove-btn.spot;
+    out property <Spot> cancel-remove-spot: cancel-remove-btn.spot;
+
+    wide: true;
+    open: root.confirm-remove-open;
+    card-height: 20px + 28px + 8px + 72px + 8px + 52px + 20px;
+    dismiss => {
+        root.confirm-remove-open = false;
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 4px;
+            Text {
+                text: "Remove";
+                color: Pal.text;
+                font-size: 19px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            LabelView {
+                horizontal-stretch: 1;
+                label: root.confirm-item.title;
+                font-size: 19px;
+                weight: 700;
+            }
+            Text {
+                text: "?";
+                color: Pal.text;
+                font-size: 19px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+        UserText {
+            text: root.confirm-item.remove-note;
+            color: Pal.muted;
+            font-size: 12.5px;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            cancel-remove-btn := Btn {
+                text: "Cancel";
+                horizontal-stretch: 1;
+                clicked => {
+                    root.confirm-remove-open = false;
+                }
+            }
+            confirm-remove-btn := Btn {
+                text: "Remove";
+                danger: true;
+                horizontal-stretch: 1;
+                clicked => {
+                    root.confirm-remove-open = false;
+                    root.remove-game(root.confirm-item.id);
+                }
+            }
+        }
+    }
+}
+
+export component ConfirmRemovePatchSheet inherits Sheet {
+    in-out property <int> confirm-remove-patch;
+    in property <[PatchItem]> patch-items;
+    in-out property <int> patches-game;
+    callback remove-patch(int, int);
+    out property <Spot> confirm-remove-patch-spot: confirm-remove-patch-btn.spot;
+
+    wide: true;
+    open: root.confirm-remove-patch >= 0;
+    card-height: 20px + 28px + 8px + 56px + 8px + 52px + 20px;
+    dismiss => {
+        root.confirm-remove-patch = -1;
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 4px;
+            Text {
+                text: "Remove";
+                color: Pal.text;
+                font-size: 19px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            LabelView {
+                horizontal-stretch: 1;
+                label: root.patch-items[root.confirm-remove-patch].name;
+                font-size: 19px;
+                weight: 700;
+            }
+            Text {
+                text: "?";
+                color: Pal.text;
+                font-size: 19px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: "This deletes the patch's files from the app. The game itself is not changed.";
+            color: Pal.muted;
+            font-size: 12.5px;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Btn {
+                text: "Cancel";
+                horizontal-stretch: 1;
+                clicked => {
+                    root.confirm-remove-patch = -1;
+                }
+            }
+            confirm-remove-patch-btn := Btn {
+                text: "Remove";
+                danger: true;
+                horizontal-stretch: 1;
+                clicked => {
+                    root.remove-patch(root.patches-game, root.confirm-remove-patch);
+                    root.confirm-remove-patch = -1;
+                }
+            }
+        }
+    }
+}
+
+export component ConfirmSavesSheet inherits Sheet {
+    callback confirm-saves-import();
+    in-out property <bool> confirm-saves-open;
+    in property <Label> confirm-saves-title;
+    callback decline-saves-import();
+    out property <Spot> replace-saves-spot: replace-saves-btn.spot;
+    out property <Spot> keep-saves-spot: keep-saves-btn.spot;
+
+    wide: true;
+    open: root.confirm-saves-open;
+    card-height: 20px + 28px + 8px + 56px + 8px + 52px + 20px;
+    dismiss => {
+        root.confirm-saves-open = false;
+        root.decline-saves-import();
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        LabelView {
+            label: root.confirm-saves-title;
+            font-size: 17px;
+            weight: 700;
+        }
+        Text {
+            text: "Your current saves are kept as a backup. Undo last import brings them back.";
+            color: Pal.muted;
+            font-size: 12.5px;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            keep-saves-btn := Btn {
+                text: "Cancel";
+                horizontal-stretch: 1;
+                clicked => {
+                    root.confirm-saves-open = false;
+                    root.decline-saves-import();
+                }
+            }
+            replace-saves-btn := Btn {
+                text: "Replace";
+                primary: true;
+                horizontal-stretch: 1;
+                clicked => {
+                    root.confirm-saves-open = false;
+                    root.confirm-saves-import();
+                }
+            }
+        }
+    }
+}
+
+export component SharedFolderSheet inherits Sheet {
+    callback allow-shared-folder();
+    in-out property <bool> shared-ask-open;
+    in property <string> shared-ask-text;
+    callback skip-shared-folder();
+    out property <Spot> allow-shared-spot: allow-shared-btn.spot;
+    out property <Spot> skip-shared-spot: skip-shared-btn.spot;
+
+    wide: true;
+    open: root.shared-ask-open;
+    card-height: 20px + 28px + 8px + 96px + 8px + 52px + 20px;
+    dismiss => {
+        root.shared-ask-open = false;
+        root.skip-shared-folder();
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        Text {
+            text: "Keep your games in a shared folder?";
+            color: Pal.text;
+            font-size: 17px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
+        UserText {
+            text: root.shared-ask-text;
+            color: Pal.muted;
+            font-size: 12.5px;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            skip-shared-btn := Btn {
+                text: "Not now";
+                horizontal-stretch: 1;
+                clicked => {
+                    root.shared-ask-open = false;
+                    root.skip-shared-folder();
+                }
+            }
+            allow-shared-btn := Btn {
+                text: "Allow";
+                primary: true;
+                horizontal-stretch: 1;
+                clicked => {
+                    root.shared-ask-open = false;
+                    root.allow-shared-folder();
+                }
+            }
+        }
+    }
+}
+
+export component PostExtractSheet inherits Sheet {
+    // "Game Installed!" after a `.7z` / `.rar` was unpacked, "Game Extracted!" after a `.zip`.
+    in property <string> post-extract-heading: "Game Installed!";
+    callback delete-archive-file(string);
+    callback keep-archive();
+    in-out property <bool> post-extract-archive-open;
+    in property <string> post-extract-archive-path;
+    in property <Label> post-extract-title;
+    out property <Spot> keep-archive-spot: keep-archive-btn.spot;
+    out property <Spot> delete-archive-spot: delete-archive-btn.spot;
+
+    wide: true;
+    open: root.post-extract-archive-open;
+    card-height: 20px + 28px + 8px + 16px + 8px + 56px + 8px + 18px + 8px + 52px + 20px;
+    dismiss => {
+        root.post-extract-archive-open = false;
+        root.keep-archive();
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        UserText {
+            text: root.post-extract-heading;
+            color: Pal.text;
+            font-size: 17px;
+            font-weight: 700;
+        }
+        LabelView {
+            label: root.post-extract-title;
+            font-size: 14px;
+            weight: 700;
+        }
+        Text {
+            text: "is installed and ready to play. Delete the original archive file to free storage space?";
+            color: Pal.muted;
+            font-size: 12.5px;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+        }
+        UserText {
+            text: root.post-extract-archive-path;
+            color: Pal.dim;
+            font-size: 11px;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            keep-archive-btn := Btn {
+                text: "Keep Archive";
+                horizontal-stretch: 1;
+                clicked => {
+                    root.post-extract-archive-open = false;
+                    root.keep-archive();
+                }
+            }
+            delete-archive-btn := Btn {
+                text: "Delete Archive";
+                primary: true;
+                horizontal-stretch: 1;
+                clicked => {
+                    root.post-extract-archive-open = false;
+                    root.delete-archive-file(root.post-extract-archive-path);
+                }
+            }
+        }
+    }
+}
+
+// The game being added is in the library already, or is another version of one: keep both, replace
+// it (its saves and patches stay), or give up. The host words the question (`duplicate-message`).
+export component ConfirmDuplicateSheet inherits Sheet {
+    in-out property <bool> duplicate-open;
+    in property <Label> duplicate-message;
+    // The same build (two choices) or another version of the same game.
+    in property <bool> duplicate-exact: false;
+    // The game of the library may be replaced (a folder or `.zip` in the games folder).
+    in property <bool> duplicate-can-replace: false;
+    callback duplicate-cancel();
+    callback duplicate-keep-both();
+    callback duplicate-replace();
+    property <int> choices: root.duplicate-exact ? 2 : (root.duplicate-can-replace ? 3 : 2);
+
+    wide: true;
+    open: root.duplicate-open;
+    card-height: 20px + 24px + 8px + 72px + 8px + root.choices * 44px + (root.choices - 1) * 8px + 20px;
+    dismiss => {
+        root.duplicate-open = false;
+        root.duplicate-cancel();
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        UserText {
+            height: 24px;
+            text: root.duplicate-exact ? "Already in Your Library" : "Game Already Added";
+            color: Pal.text;
+            font-size: 17px;
+            font-weight: 700;
+        }
+        LabelView {
+            height: 72px;
+            label: root.duplicate-message;
+            font-size: 13px;
+            fg: Pal.muted;
+            two-lines: true;
+        }
+        if root.duplicate-exact: Btn {
+            text: "Cancel Import";
+            primary: true;
+            clicked => {
+                root.duplicate-open = false;
+                root.duplicate-cancel();
+            }
+        }
+        if root.duplicate-exact: Btn {
+            text: "Import Copy Anyway";
+            clicked => {
+                root.duplicate-open = false;
+                root.duplicate-keep-both();
+            }
+        }
+        if !root.duplicate-exact && root.duplicate-can-replace: Btn {
+            text: "Update / Replace Existing";
+            primary: true;
+            clicked => {
+                root.duplicate-open = false;
+                root.duplicate-replace();
+            }
+        }
+        if !root.duplicate-exact: Btn {
+            text: "Install Separately";
+            clicked => {
+                root.duplicate-open = false;
+                root.duplicate-keep-both();
+            }
+        }
+        if !root.duplicate-exact: Btn {
+            text: "Cancel";
+            clicked => {
+                root.duplicate-open = false;
+                root.duplicate-cancel();
+            }
+        }
+    }
+}
+
+// One platform of the export sheet: its name, a line about what it makes, and a switch.
+component PlatformRow inherits RowBox {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> locked: false;
+    in-out property <bool> on;
+    height: 48px;
+    enabled: !root.locked;
+    clicked => {
+        root.on = !root.on;
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 1px;
+        UserText {
+            text: root.title;
+            color: Pal.text;
+            font-size: 14px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        UserText {
+            text: root.note;
+            color: Pal.muted;
+            font-size: 11.5px;
+            overflow: elide;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Toggle {
+            on: root.on;
+            clicked => {
+                if (!root.locked) {
+                    root.on = !root.on;
+                }
+            }
+        }
+    }
+}
+
+// A switch of the export sheet's distribution profile: a name and a switch, a row shorter than a
+// platform's.
+component ProfileSwitch inherits RowBox {
+    in property <string> title;
+    in property <bool> locked: false;
+    in-out property <bool> on;
+    height: 40px;
+    enabled: !root.locked;
+    clicked => {
+        root.on = !root.on;
+    }
+    UserText {
+        horizontal-stretch: 1;
+        text: root.title;
+        color: Pal.text;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    VerticalLayout {
+        alignment: center;
+        Toggle {
+            on: root.on;
+            clicked => {
+                if (!root.locked) {
+                    root.on = !root.on;
+                }
+            }
+        }
+    }
+}
+
+// A small heading inside the distribution profile.
+component ProfileHeading inherits Text {
+    height: 16px;
+    color: Pal.muted;
+    font-size: 11.5px;
+    font-weight: 700;
+}
+
+// A part of the distribution profile shown only when `shown`: it takes no room otherwise.
+component ProfilePart inherits Rectangle {
+    in property <bool> shown: true;
+    visible: root.shown;
+    height: root.shown ? part-col.preferred-height : 0px;
+    clip: true;
+    part-col := VerticalLayout {
+        spacing: 6px;
+        @children
+    }
+}
+
+// Export / Package: the title and icon of a game, the platforms to build for, where the builds go
+// and (for Android) which key signs the APK. The host runs the work and says how it went in
+// `export-status`; `export-state` is 0 before it, 1 while it runs, 2 when it succeeded, 3 when not.
+//
+// The distribution profile, folded under its own row, is the `easywolf.toml` the builds get: a
+// preset (0 Full, 1 Commercial, 2 Minimal, 3 Kiosk), the switches of the Settings menu, the quick
+// bar and the developer HUD, how the desktop window starts (scale 0 Auto, else the factor) and which
+// groups of settings the player sees, and how the game is controlled: the control mode (0 Auto, 1
+// Hybrid, 2 Gamepad, 3 Touch Only, 4 Mouse Direct), W/A/S/D movement on a keyboard (desktop, web)
+// and the on-screen buttons (0 Auto, 1 two, 2 three, 3 four, 4 Classic; Android, web). The
+// branding and runtime part: an accent color (`#RRGGBB`, empty for none), mute on unfocus and, for the
+// Windows and Linux builds, the manifest embedded in the executable; for Android the package id (empty
+// for the automatic one), the orientation (0 Sensor Landscape, 1 Landscape, 2 Portrait, 3 Auto) and the
+// Internet and Vibrate permissions. The host fills it from the game's own file, answers `export-preset-picked` with the switches of the preset
+// picked, and writes the file on `save-export-profile`, saying how that went in
+// `export-profile-status`.
+export component ExportSheet inherits Sheet {
+    // A cursor is in one of the sheet's fields: the keyboard is up.
+    out property <bool> text-focused: title-field.focused || out-field.focused || key-field.focused || accent-field.focused || package-field.focused;
+    in-out property <bool> export-open;
+    in-out property <int> export-game: -1;
+    in-out property <string> export-title;
+    in property <string> export-summary;
+    in property <image> export-icon;
+    in property <bool> export-has-icon: false;
+    in-out property <bool> export-windows: true;
+    in-out property <bool> export-linux: false;
+    in-out property <bool> export-macos: false;
+    in-out property <bool> export-android: false;
+    in-out property <bool> export-web: false;
+    in-out property <string> export-out;
+    in-out property <string> export-key;
+    in property <string> export-status;
+    in property <int> export-state: 0;
+    in-out property <bool> export-profile-open: false;
+    in-out property <int> export-preset: 0;
+    in-out property <bool> export-settings-menu: true;
+    in-out property <bool> export-quick-bar: true;
+    in-out property <bool> export-dev-hud: true;
+    in-out property <bool> export-fullscreen: false;
+    in-out property <int> export-window-scale: 0;
+    in-out property <bool> export-resizable: true;
+    in-out property <bool> export-show-volumes: true;
+    in-out property <bool> export-show-controls: true;
+    in-out property <bool> export-show-display: true;
+    in-out property <bool> export-show-keys: true;
+    in-out property <int> export-control-mode: 0;
+    in-out property <bool> export-wasd: false;
+    in-out property <int> export-pad-buttons: 0;
+    in-out property <string> export-accent: "";
+    in-out property <bool> export-embed-config: false;
+    in-out property <string> export-package-id: "";
+    in-out property <int> export-orientation: 0;
+    in-out property <bool> export-internet: true;
+    in-out property <bool> export-vibrate: true;
+    in-out property <bool> export-mute-unfocus: false;
+    in property <string> export-profile-status;
+    in property <bool> export-profile-failed: false;
+    property <bool> busy: root.export-state == 1;
+    property <bool> any-platform: root.export-windows || root.export-linux || root.export-macos || root.export-android || root.export-web;
+    property <bool> any-desktop: root.export-windows || root.export-linux || root.export-macos;
+    // A keyboard plays the desktop builds and the web build; a touch pad is drawn on Android and
+    // on the web.
+    property <bool> any-keyboard: root.any-desktop || root.export-web;
+    property <bool> any-pad: root.export-android || root.export-web;
+    property <[string]> control-mode-names: ["Auto", "Hybrid", "Gamepad", "Touch Only", "Mouse Direct"];
+    property <[string]> orientation-names: ["Sensor Landscape", "Landscape", "Portrait", "Auto"];
+    property <[string]> pad-button-names: ["Auto", "2 (Z/X)", "3 (Z/X/C)", "4 (Z/X/C/Y)", "Classic"];
+    property <[string]> preset-names: ["Full", "Commercial", "Minimal", "Kiosk"];
+    property <[string]> preset-notes: [
+        "Everything, as an unpackaged game has it.",
+        "The player's settings, without the developer and emulator ones.",
+        "Sound and display (on a touch screen, sound and the pad).",
+        "No settings at all.",
+    ];
+    callback run-export(int);
+    callback open-export-folder();
+    callback export-preset-picked(int);
+    callback save-export-profile();
+    out property <Spot> title-field-spot: title-field.spot;
+    out property <Spot> out-field-spot: out-field.spot;
+    out property <Spot> key-field-spot: key-field.spot;
+    out property <Spot> windows-spot: windows-row.spot;
+    out property <Spot> linux-spot: linux-row.spot;
+    out property <Spot> macos-spot: macos-row.spot;
+    out property <Spot> android-spot: android-row.spot;
+    out property <Spot> web-spot: web-row.spot;
+    out property <Spot> run-spot: run-btn.spot;
+    out property <Spot> cancel-spot: cancel-btn.spot;
+    out property <Spot> folder-spot: folder-btn.spot;
+    out property <Spot> profile-spot: profile-row.spot;
+    out property <Spot> save-profile-spot: save-profile-btn.spot;
+
+    wide: true;
+    card-width: 560px;
+    open: root.export-open;
+    card-height: sheet-col.preferred-height + foot-col.preferred-height;
+    dismiss => {
+        if (!root.busy) {
+            root.export-open = false;
+        }
+    }
+    VerticalLayout {
+        Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            content-height: sheet-col.preferred-height;
+            sheet-col := VerticalLayout {
+                padding: 20px;
+                spacing: 8px;
+                alignment: start;
+                HorizontalLayout {
+                    height: 32px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        Dot {
+                            size: 8px;
+                            fg: Pal.primary;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Export / Package";
+                        color: Pal.text;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    SheetClose {
+                        clicked => {
+                            if (!root.busy) {
+                                root.export-open = false;
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    height: 60px;
+                    spacing: 12px;
+                    Rectangle {
+                        width: 52px;
+                        height: 52px;
+                        y: 8px;
+                        background: Pal.surface-well;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Pal.outline;
+                        clip: true;
+                        if root.export-has-icon: Image {
+                            source: root.export-icon;
+                            image-rendering: pixelated;
+                            image-fit: contain;
+                            x: 2px;
+                            y: 2px;
+                            width: parent.width - 4px;
+                            height: parent.height - 4px;
+                        }
+                        if !root.export-has-icon: GamepadGlyph {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        Text {
+                            height: 16px;
+                            text: "Game Title";
+                            color: Pal.muted;
+                            font-size: 12px;
+                            font-weight: 700;
+                        }
+                        title-field := FieldBox {
+                            placeholder: "The game's own title";
+                            text <=> root.export-title;
+                        }
+                    }
+                }
+                UserText {
+                    height: 16px;
+                    text: root.export-summary;
+                    color: Pal.dim;
+                    font-size: 11.5px;
+                    overflow: elide;
+                }
+                Text {
+                    height: 16px;
+                    text: "Platforms";
+                    color: Pal.muted;
+                    font-size: 12px;
+                    font-weight: 700;
+                }
+                windows-row := PlatformRow {
+                    title: "Windows";
+                    note: "Game.exe with the game's icon (64-bit)";
+                    locked: root.busy;
+                    on <=> root.export-windows;
+                }
+                linux-row := PlatformRow {
+                    title: "Linux / Steam Deck";
+                    note: "A Game binary and a desktop entry (64-bit)";
+                    locked: root.busy;
+                    on <=> root.export-linux;
+                }
+                macos-row := PlatformRow {
+                    title: "macOS";
+                    note: "A universal .app bundle";
+                    locked: root.busy;
+                    on <=> root.export-macos;
+                }
+                android-row := PlatformRow {
+                    title: "Android";
+                    note: "A signed .apk that opens straight into the game";
+                    locked: root.busy;
+                    on <=> root.export-android;
+                }
+                web-row := PlatformRow {
+                    title: "Web / PWA";
+                    note: "A static site for itch.io, GitHub Pages or any host";
+                    locked: root.busy;
+                    on <=> root.export-web;
+                }
+                VerticalLayout {
+                    height: 60px;
+                    spacing: 4px;
+                    Text {
+                        height: 16px;
+                        text: "Output Folder";
+                        color: Pal.muted;
+                        font-size: 12px;
+                        font-weight: 700;
+                    }
+                    out-field := FieldBox {
+                        placeholder: "Where the builds go";
+                        text <=> root.export-out;
+                    }
+                }
+                VerticalLayout {
+                    visible: root.export-android;
+                    height: root.export-android ? 60px : 0px;
+                    spacing: 4px;
+                    UserText {
+                        height: 16px;
+                        text: root.export-key == "" ? "Android Signing Key: Auto Creator Key" : "Android Signing Key (PEM file)";
+                        color: Pal.muted;
+                        font-size: 12px;
+                        font-weight: 700;
+                    }
+                    key-field := FieldBox {
+                        placeholder: "Leave empty for the Auto Creator Key";
+                        text <=> root.export-key;
+                    }
+                }
+                profile-row := RowBox {
+                    height: 48px;
+                    clicked => {
+                        root.export-profile-open = !root.export-profile-open;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 1px;
+                        Text {
+                            text: "Distribution Profile";
+                            color: Pal.text;
+                            font-size: 14px;
+                            font-weight: 700;
+                            overflow: elide;
+                        }
+                        UserText {
+                            text: root.preset-names[root.export-preset] + " · the easywolf.toml the builds get";
+                            color: Pal.muted;
+                            font-size: 11.5px;
+                            overflow: elide;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        ChevronIcon {
+                            up: root.export-profile-open;
+                            fg: Pal.muted;
+                        }
+                    }
+                }
+                ProfilePart {
+                    shown: root.export-profile-open;
+                    ProfileHeading {
+                        text: "Preset";
+                    }
+                    SegmentedChoice {
+                        min-height: 36px;
+                        options: root.preset-names;
+                        current-index <=> root.export-preset;
+                        picked(index) => {
+                            root.export-preset-picked(index);
+                        }
+                    }
+                    UserText {
+                        text: root.preset-notes[root.export-preset];
+                        color: Pal.dim;
+                        font-size: 11.5px;
+                        wrap: word-wrap;
+                    }
+                    ProfileSwitch {
+                        title: "Settings Menu";
+                        locked: root.busy;
+                        on <=> root.export-settings-menu;
+                    }
+                    ProfileSwitch {
+                        title: "Quick Bar";
+                        locked: root.busy;
+                        on <=> root.export-quick-bar;
+                    }
+                    ProfileSwitch {
+                        title: "Developer HUD";
+                        locked: root.busy;
+                        on <=> root.export-dev-hud;
+                    }
+                    ProfilePart {
+                        shown: root.any-desktop;
+                        ProfileHeading {
+                            text: "Desktop Startup";
+                        }
+                        ProfileSwitch {
+                            title: "Start Fullscreen";
+                            locked: root.busy;
+                            on <=> root.export-fullscreen;
+                        }
+                        ProfileSwitch {
+                            title: "Resizable";
+                            locked: root.busy;
+                            on <=> root.export-resizable;
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text {
+                                text: "Window Scale";
+                                color: Pal.text;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            SegmentedChoice {
+                                min-height: 34px;
+                                options: ["Auto", "1x", "2x", "3x", "4x"];
+                                current-index <=> root.export-window-scale;
+                            }
+                        }
+                    }
+                    ProfileHeading {
+                        text: "Controls";
+                    }
+                    SegmentedChoice {
+                        min-height: 34px;
+                        options: root.control-mode-names;
+                        current-index <=> root.export-control-mode;
+                    }
+                    ProfilePart {
+                        shown: root.any-keyboard;
+                        ProfileSwitch {
+                            title: "WASD Movement";
+                            locked: root.busy;
+                            on <=> root.export-wasd;
+                        }
+                    }
+                    ProfilePart {
+                        shown: root.any-pad;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text {
+                                text: "On-Screen Buttons";
+                                color: Pal.text;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                            SegmentedChoice {
+                                min-height: 34px;
+                                horizontal-stretch: 1;
+                                options: root.pad-button-names;
+                                current-index <=> root.export-pad-buttons;
+                            }
+                        }
+                    }
+                    ProfilePart {
+                        shown: root.export-settings-menu;
+                        ProfileHeading {
+                            text: "Player-Visible Settings";
+                        }
+                        ProfileSwitch {
+                            title: "Sound Volumes";
+                            locked: root.busy;
+                            on <=> root.export-show-volumes;
+                        }
+                        ProfileSwitch {
+                            title: "On-Screen Controls";
+                            locked: root.busy;
+                            on <=> root.export-show-controls;
+                        }
+                        ProfileSwitch {
+                            title: "Display Scaling & Filter";
+                            locked: root.busy;
+                            on <=> root.export-show-display;
+                        }
+                        ProfileSwitch {
+                            title: "Keybindings";
+                            locked: root.busy;
+                            on <=> root.export-show-keys;
+                        }
+                    }
+                    ProfileHeading {
+                        text: "Branding & Runtime";
+                    }
+                    accent-field := FieldBox {
+                        placeholder: "Accent Color, #RRGGBB (optional)";
+                        text <=> root.export-accent;
+                    }
+                    ProfileSwitch {
+                        title: "Mute on Unfocus";
+                        locked: root.busy;
+                        on <=> root.export-mute-unfocus;
+                    }
+                    ProfilePart {
+                        shown: root.export-windows || root.export-linux;
+                        ProfileSwitch {
+                            title: "Embed Manifest in Executable";
+                            locked: root.busy;
+                            on <=> root.export-embed-config;
+                        }
+                    }
+                    ProfilePart {
+                        shown: root.export-android;
+                        ProfileHeading {
+                            text: "Android";
+                        }
+                        package-field := FieldBox {
+                            placeholder: "Package ID, com.studio.game (optional)";
+                            text <=> root.export-package-id;
+                        }
+                        ProfileHeading {
+                            text: "Orientation";
+                        }
+                        SegmentedChoice {
+                            min-height: 34px;
+                            options: root.orientation-names;
+                            current-index <=> root.export-orientation;
+                        }
+                        ProfileSwitch {
+                            title: "Internet Permission";
+                            locked: root.busy;
+                            on <=> root.export-internet;
+                        }
+                        ProfileSwitch {
+                            title: "Vibrate Permission";
+                            locked: root.busy;
+                            on <=> root.export-vibrate;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        UserText {
+                            horizontal-stretch: 1;
+                            text: root.export-profile-status;
+                            color: root.export-profile-failed ? Pal.danger : Pal.muted;
+                            font-size: 11.5px;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        save-profile-btn := Btn {
+                            text: "Save easywolf.toml";
+                            min-width: 168px;
+                            enabled: !root.busy;
+                            clicked => {
+                                root.save-export-profile();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        foot-col := VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-bottom: 20px;
+            padding-top: 8px;
+            spacing: 8px;
+            alignment: start;
+            if root.export-state != 0: Rectangle {
+                height: 112px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: root.export-state == 3 ? Pal.danger-tint : Pal.outline;
+                background: root.export-state == 3 ? Pal.danger-faint : Pal.surface-well;
+                clip: true;
+                UserText {
+                    x: 10px;
+                    y: 8px;
+                    width: parent.width - 20px;
+                    height: parent.height - 16px;
+                    text: root.export-status;
+                    color: root.export-state == 3 ? Pal.danger : Pal.text;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    vertical-alignment: top;
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                cancel-btn := Btn {
+                    text: root.export-state == 2 ? "Close" : "Cancel";
+                    enabled: !root.busy;
+                    horizontal-stretch: 1;
+                    clicked => {
+                        root.export-open = false;
+                    }
+                }
+                folder-btn := Btn {
+                    visible: root.export-state == 2;
+                    text: "Open Output Folder";
+                    horizontal-stretch: root.export-state == 2 ? 1 : 0;
+                    max-width: root.export-state == 2 ? 10000px : 0px;
+                    clicked => {
+                        root.open-export-folder();
+                    }
+                }
+                run-btn := Btn {
+                    text: root.busy ? "Packaging..." : root.export-state == 0 ? "Package" : "Package Again";
+                    primary: true;
+                    enabled: !root.busy && root.any-platform;
+                    horizontal-stretch: 1;
+                    clicked => {
+                        root.run-export(root.export-game);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A game was dropped onto the window: play it, or package it for other platforms.
+export component DropOfferSheet inherits Sheet {
+    in-out property <bool> drop-open;
+    in-out property <int> drop-game: -1;
+    in property <string> drop-title;
+    callback launch-game(int);
+    callback open-package(int);
+    out property <Spot> drop-play-spot: drop-play-btn.spot;
+    out property <Spot> drop-package-spot: drop-package-btn.spot;
+
+    wide: true;
+    open: root.drop-open;
+    card-height: 20px + 32px + 3 * 8px + 36px + 48px + 48px + 20px;
+    dismiss => {
+        root.drop-open = false;
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        HorizontalLayout {
+            height: 32px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Dot {
+                    size: 8px;
+                    fg: Pal.primary;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: "Game Added";
+                color: Pal.text;
+                font-size: 18px;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            SheetClose {
+                clicked => {
+                    root.drop-open = false;
+                }
+            }
+        }
+        UserText {
+            height: 36px;
+            text: root.drop-title;
+            color: Pal.muted;
+            font-size: 13px;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        drop-play-btn := Btn {
+            text: "Play Game";
+            primary: true;
+            clicked => {
+                root.drop-open = false;
+                root.launch-game(root.drop-game);
+            }
+        }
+        drop-package-btn := Btn {
+            text: "Package for Platforms...";
+            clicked => {
+                root.drop-open = false;
+                root.open-package(root.drop-game);
+            }
+        }
+    }
+}

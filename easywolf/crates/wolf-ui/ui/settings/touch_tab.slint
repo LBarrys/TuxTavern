@@ -1,0 +1,188 @@
+//
+// The Touch page of the settings.
+
+import { Shown, SliderTrack } from "../palette.slint";
+import { ChoiceRow, Divider, FocusFrame, MonoSwitch, Page, Row, Section, SliderTile } from "../widgets.slint";
+
+export component TouchTab inherits Page {
+    // The row a pad or a keyboard has selected, as the overlay numbers its rows of this page
+    // (Tap Assist 0, Tap to Walk 1, Tap-to-Walk Dash 2, Tap to Interact 3, Menu Tap Probing 4,
+    // Margin Tap to Advance 5, Long Press 6, Swipe Sensitivity 7, Two-Finger Cancel 8, Quick
+    // Actions 9); -1 for none.
+    in property <int> focused-row: -1;
+    in-out property <float> long-press-ms;
+    // The drag of one swipe press, in millimetres (4..16).
+    in-out property <float> swipe-step-mm;
+    // A tap on a menu drawn by the game's own script finds the item under the finger.
+    in-out property <bool> probe-taps;
+    // A tap in the margins around the game advances a shown message.
+    in-out property <bool> margin-taps;
+    in property <length> row-width;
+    in-out property <bool> tap-assist;
+    // 0 Off, 1 Double-Tap, 2 Auto Far
+    in-out property <int> tap-dash-mode;
+    in-out property <bool> tap-to-interact;
+    in-out property <bool> tap-to-walk;
+    in-out property <bool> two-finger-cancel;
+    // The Quick Actions edge pill (SET, FF, CTRL, SUB and the game's own keys).
+    in-out property <bool> quick-bar;
+
+    // Set by the slider tiles themselves while they exist.
+    in-out property <SliderTrack> long-press-track;
+    in-out property <SliderTrack> swipe-step-track;
+
+    if Shown.tap-assist || Shown.tap-to-walk || Shown.tap-dash || Shown.tap-to-interact || Shown.probe-taps || Shown.margin-taps: Section {
+        title: "TAP";
+        if Shown.tap-assist: FocusFrame {
+            focused: root.focused-row == 0;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            Row {
+                label: "Tap Assist";
+                MonoSwitch {
+                    focused: root.focused-row == 0;
+                    checked <=> root.tap-assist;
+                }
+            }
+        }
+        if Shown.tap-to-walk && Shown.tap-assist: Divider { }
+        if Shown.tap-to-walk: FocusFrame {
+            focused: root.focused-row == 1;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            Row {
+                label: "Tap to Walk";
+                MonoSwitch {
+                    focused: root.focused-row == 1;
+                    checked <=> root.tap-to-walk;
+                }
+            }
+        }
+        if Shown.tap-dash && (Shown.tap-assist || Shown.tap-to-walk): Divider { }
+        if Shown.tap-dash: FocusFrame {
+            focused: root.focused-row == 2;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            ChoiceRow {
+                focused: root.focused-row == 2;
+                avail: root.row-width;
+                label: "Tap-to-Walk Dash";
+                options: ["Off", "Double-Tap", "Auto Far"];
+                current-index <=> root.tap-dash-mode;
+            }
+        }
+        if Shown.tap-to-interact && (Shown.tap-assist || Shown.tap-to-walk || Shown.tap-dash): Divider { }
+        if Shown.tap-to-interact: FocusFrame {
+            focused: root.focused-row == 3;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            Row {
+                label: "Tap to Interact";
+                MonoSwitch {
+                    focused: root.focused-row == 3;
+                    checked <=> root.tap-to-interact;
+                }
+            }
+        }
+        if Shown.probe-taps && (Shown.tap-assist || Shown.tap-to-walk || Shown.tap-dash || Shown.tap-to-interact): Divider { }
+        if Shown.probe-taps: FocusFrame {
+            focused: root.focused-row == 4;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            Row {
+                label: "Menu Tap Probing";
+                MonoSwitch {
+                    focused: root.focused-row == 4;
+                    checked <=> root.probe-taps;
+                }
+            }
+        }
+        if Shown.margin-taps && (Shown.tap-assist || Shown.tap-to-walk || Shown.tap-dash || Shown.tap-to-interact || Shown.probe-taps): Divider { }
+        if Shown.margin-taps: FocusFrame {
+            focused: root.focused-row == 5;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            Row {
+                label: "Margin Tap to Advance";
+                MonoSwitch {
+                    focused: root.focused-row == 5;
+                    checked <=> root.margin-taps;
+                }
+            }
+        }
+    }
+    if Shown.long-press || Shown.swipe-step || Shown.two-finger-cancel: Section {
+        title: "GESTURES";
+        if Shown.long-press: FocusFrame {
+            focused: root.focused-row == 6;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            SliderTile {
+                focused: root.focused-row == 6;
+                reported <=> root.long-press-track;
+                label: "Long Press";
+                min-label: "200ms";
+                max-label: "2000ms";
+                value-text: Math.round(root.long-press-ms) + "ms";
+                minimum: 200;
+                maximum: 2000;
+                value <=> root.long-press-ms;
+            }
+        }
+        if Shown.swipe-step && Shown.long-press: Divider { }
+        if Shown.swipe-step: FocusFrame {
+            focused: root.focused-row == 7;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            SliderTile {
+                focused: root.focused-row == 7;
+                reported <=> root.swipe-step-track;
+                label: "Swipe Sensitivity";
+                min-label: "4mm";
+                max-label: "16mm";
+                value-text: Math.round(root.swipe-step-mm) + "mm";
+                minimum: 4;
+                maximum: 16;
+                value <=> root.swipe-step-mm;
+            }
+        }
+        if Shown.two-finger-cancel && (Shown.long-press || Shown.swipe-step): Divider { }
+        if Shown.two-finger-cancel: FocusFrame {
+            focused: root.focused-row == 8;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            Row {
+                label: "Two-Finger Cancel";
+                MonoSwitch {
+                    focused: root.focused-row == 8;
+                    checked <=> root.two-finger-cancel;
+                }
+            }
+        }
+    }
+    if Shown.quick-bar: Section {
+        title: "QUICK ACTIONS";
+        if Shown.quick-bar: FocusFrame {
+            focused: root.focused-row == 9;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            Row {
+                label: "Quick Actions";
+                MonoSwitch {
+                    focused: root.focused-row == 9;
+                    checked <=> root.quick-bar;
+                }
+            }
+        }
+    }
+}

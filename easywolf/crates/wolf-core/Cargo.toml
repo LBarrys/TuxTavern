@@ -1,0 +1,30 @@
+[package]
+name = "wolf-core"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+wolf-parsers = { path = "../wolf-parsers" }
+regex = "1.13"
+rustc-hash = "2.1.3"
+log = "0.4"
+
+[features]
+# Synthetic maps, tilesets and commands for tests; the integration tests switch it on through the
+# self dev-dependency below.
+test-support = []
+
+[dev-dependencies]
+wolf-core = { path = ".", features = ["test-support"] }
+pretty_assertions = "1.4"
+rayon = "1.12"
+
+# The save viewer's own tests run with the workspace's.
+[[example]]
+name = "show_save"
+test = true
+
+[lints]
+workspace = true

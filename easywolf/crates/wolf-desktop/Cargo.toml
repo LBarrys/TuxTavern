@@ -1,0 +1,98 @@
+[package]
+name = "wolf-desktop"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+publish = false
+
+[features]
+default = ["archive-7z", "archive-rar", "linux-gamepad"]
+# Archive formats and the sample game, passed to `wolf-host`. A standalone game package builds with
+# `--no-default-features` (plus `entry` on Android) and keeps only ZIP; on Linux it adds
+# `--features linux-gamepad` back to keep the gamepads.
+archive-7z = ["wolf-host/archive-7z"]
+archive-rar = ["wolf-host/archive-rar"]
+bundled-sample = ["wolf-host/bundled-sample"]
+# Physical gamepads and their rumble on Linux (gilrs over evdev), on by default. It links the udev
+# library, so building it needs the udev development package (libudev-dev on Debian and Ubuntu,
+# systemd-devel on Fedora, systemd-libs on Arch); `--no-default-features` builds without it.
+# Windows (Windows.Gaming.Input) and macOS (IOKit) read gamepads with no such package, always.
+linux-gamepad = ["dep:gilrs"]
+
+[dependencies]
+# The container readers of the player: the built-in ones, or a local plugin (just plug).
+wolf-plugin = { path = "../wolf-plugin" }
+log = { version = "0.4", features = ["std"] }
+wolf-core = { path = "../wolf-core" }
+wolf-packer = { path = "../wolf-packer" }
+wolf-parsers = { path = "../wolf-parsers" }
+# `gpu`: the wgpu scene renderer, built with the presenter's own wgpu.
+wolf-render = { path = "../wolf-render", features = ["gpu"] }
+wolf-host = { path = "../wolf-host", default-features = false, features = ["archive-zip", "gpu", "native-audio", "winit-keys"] }
+wolf-host-ui = { path = "../wolf-host-ui" }
+# Linux needs at least one windowing backend; with default features off, winit
+# refuses to build without x11 or wayland. These are winit's defaults minus
+# wayland-csd-adwaita (client-side decorations), whose subsurfaces are the
+# suspected trigger of a WSLg Weston crash. Only Unix targets are affected.
+winit = { version = "0.30.13", default-features = false, features = [
+    "rwh_06",
+    "wayland",
+    "wayland-dlopen",
+] }
+softbuffer = { version = "0.4.8", default-features = false, features = ["wayland", "wayland-dlopen"] }
+# GPU presentation (Vulkan, Metal, DX12): uploads the frame as a texture and
+# scales it with a fullscreen pass. Desktop only; the core crates never see it.
+wgpu = "31.0.1"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+# Audio output; Ogg Vorbis only (the Sample Game's sound effects). On Linux
+# this needs the ALSA development package (libasound2-dev) and pkg-config.
+rodio = { version = "0.23", default-features = false, features = ["playback", "lewton", "hound", "symphonia-mp3"] }
+# The output stream rodio opens cannot name its buffer size; the one here does
+# (the version rodio builds on), for sound effects that start within a few
+# milliseconds.
+# `pulseaudio` (a pure Rust client; TuxTavern): sound on PulseAudio and PipeWire without their ALSA
+# plugin; ALSA stays the fallback.
+cpal = { version = "0.18", features = ["pulseaudio"] }
+# MIDI background music through a SoundFont; pure Rust, no dependencies.
+rustysynth = "1.3.8"
+sha2 = "0.11"
+# Decodes the window icon (a PNG, an ICO, or the one embedded in Game.exe) and
+# encodes test PNGs.
+image = { version = "0.25.10", default-features = false, features = ["png", "ico"] }
+
+# Downloads the release templates `--pack` repacks (HTTPS) and checks them against SHA256SUMS.txt.
+# The TLS provider is rustls on `ring`, and the trust roots are the operating system's
+# (rustls-native-certs): ureq's own root store, webpki-roots, carries a CDLA license that
+# deny.toml does not allow, and so does the root store of rustls-platform-verifier on wasm32.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+serde_json = "1"
+# The folder a `.zip`, `.7z` or `.rar` game is unpacked into for `--pack`; deleted when the run ends.
+tempfile = "3"
+
+# The system clipboard, for the Developer HUD's copy buttons. Text only (no `image-data`, which
+# would pull an image decoder). Where it cannot be had the text is saved to a file instead, so no
+# other platform needs it; nor Linux, where arboard always brings X11 (TuxTavern: Wayland only).
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+arboard = { version = "3", default-features = false }
+
+# Physical gamepads (D-pad, buttons, left stick; command 123's pad device): see `linux-gamepad`.
+gilrs = "0.11.2"
+
+# Command 122's `<<MS_VOICE_PLAY` on Windows: the system's speech synthesizer (WinRT). Windows
+# only, as on Linux this crate links Speech Dispatcher; the other systems run its `say` or
+# `spd-say` command instead (see `src/speech.rs`).
+[target.'cfg(target_os = "windows")'.dependencies]
+tts = { version = "0.26.3", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gilrs = { version = "0.11.2", optional = true }
+
+[dev-dependencies]
+pretty_assertions = "1.4"
+wolf-host = { path = "../wolf-host", features = ["test-support"] }
+
+[lints]
+workspace = true
+

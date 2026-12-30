@@ -1,0 +1,82 @@
+# wolf-host
+
+[![Docs](https://img.shields.io/badge/docs-internals--host-informational.svg)](https://mysterken.github.io/EasyWolf/explanation/internals_host.html)
+[![API](https://img.shields.io/badge/api-rustdoc-blue.svg)](https://mysterken.github.io/EasyWolf/api/wolf_host/)
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fmysterken.github.io%2FEasyWolf%2Fcoverage%2Fbadge-wolf-host.json)](https://mysterken.github.io/EasyWolf/coverage/)
+
+> **Platform abstraction layer, virtual file system, audio synthesis, and game runner.**
+
+`wolf-host` is the central coordinator of EasyWolf. It unites `wolf-parsers`, `wolf-core`, and `wolf-render` into a unified running game instance ([`EngineHost`](src/engine/mod.rs)). It exposes clean platform abstractions for file loading, archive streaming, audio playback, display scaling, settings and library state, and input dispatch across Desktop, Android, and Web frontends.
+
+`wolf-host` depends on no UI toolkit: the Slint settings modal, developer HUD and launcher live in [`wolf-host-ui`](../wolf-host-ui/), which draws them into this crate's overlay layer. Headless tools (`wolf-tools`) therefore build without Slint.
+
+---
+
+## Architecture & Subsystems
+
+| Module | Responsibility | Key Structs & Traits |
+| :--- | :--- | :--- |
+| [`engine`](src/engine/) | Engine game loop, tick pacing, and frame rendering | `EngineHost`, `EnginePrep`, `MemoryPressureLevel`, `PendingTransfer` |
+| [`library`](src/library/) | Game shelf discovery, background start preparation, and sessions | `GameLibrary`, `DiskLibrary`, `StartJob`, `PreparedStart`, `Session` |
+| [`files`](src/files.rs) | Unified Virtual File System (VFS) abstraction | `GameFiles`, `MemoryFiles`, `LayeredFiles`, `DirFiles` |
+| [`file_source`](src/file_source.rs) | Lock-free positional reads of an archive on disk (or a window of a package file) | `FileSource` |
+| [`warm_files`](src/warm_files.rs) | Read-ahead cache filled on worker threads when a map is entered | `WarmFiles`, `WARM_BYTES_MAX` |
+| [`gamepad`](src/gamepad.rs) | Physical gamepads in the W3C standard layout to game keys, shared by desktop and web | `standard_snapshot`, `either`, `settings_nav` |
+| [`custom_controls`](src/custom_controls/), [`game_controls`](src/game_controls.rs) | Per-game keyboard/gamepad remapping, Hold/Toggle latching, touch layout editor state, and `controls.toml` persistence | `CustomControlsProfile`, `ControlTarget`, `TouchControlSpec`, `GamepadBinding`, `ButtonLatch` |
+| [`pack_config`](src/pack_config.rs) | Commercial distribution manifest (`easywolf.toml`), presets, locked settings, Quick Bar, and embedded trailer parsing | `PackConfig`, `PackPreset`, `UiOverrides`, `DesktopWindowConfig` |
+| [`perf_hint`](src/perf_hint.rs) | Frame work reports to the OS scheduler (Android ADPF) | `PerformanceHint`, `NoHint`, `frame_work` |
+| [`containers`](src/containers.rs) | Archive registry (`.zip`, `.7z`, `.rar`, `.wolf`) & key config | `ContainerRegistry`, `ContainerProvider`, `ArchiveKeyConfig`, `ArchiveNames` (the archive names name-only checks ask about) |
+| [`container_keys`](src/container_keys.rs) | Where a container was found: its game's executables and the files beside it | `ContainerContext`, `ContainerSiblings`, `GameExecutables` |
+| [`patches`](src/patches.rs) | Non-destructive overlay mods & translation layers | `PatchStore`, `PatchPlan`, `PatchEntry`, `patch_plan` |
+| [`native_audio`](src/native_audio/) | Lock-free MIDI synthesis & SoundFont sound bank | `native_audio` (`rodio` + `rustysynth` when enabled) |
+| [`video`](src/video/) | Pure-Rust video decoders (Ogg Theora `.ogv`, H.264 `.mp4` with an optional AAC track, uncompressed `.avi`) opened by file signature, & a 60 Hz player with speed, pause and seek (with per-video background decode-ahead in [`engine/video_worker.rs`](src/engine/video_worker.rs)) | `Decoder`, `Video`, `VideoPlayer`, `DecodedVideoAudio`, `Info` |
+| [`speech`](src/speech.rs) | Synthetic voice for command 122's `<<MS_VOICE_PLAY`: installed by each frontend (`NullSpeech` by default) | `SpeechEngine`, `NullSpeech` |
+| [`block_ring`](src/block_ring.rs) | Lock-free audio ring buffer for dedicated threads | `BlockRing` |
+| [`scaler`](src/scaler/) | Aspect ratio preservation, integer & fractional scaling | `scaler` viewport layout helpers |
+| [`preferences`](src/preferences.rs), [`settings`](src/settings.rs) | Persistent settings management (`settings.ini`) and settings modal menu navigation | `SettingsStore`, `PlayerSettings`, `SettingsNav`, `default_settings_path` |
+| [`overlay_layer`](src/overlay_layer.rs) | Premultiplied pixel layer the [`wolf-host-ui`](../wolf-host-ui/) screens draw into, composited over the frame | `OverlayLayer`, `LayerRect`, `composite_onto` |
+| [`crash_report`](src/crash_report.rs), [`refusal`](src/refusal.rs), [`opt_out`](src/opt_out.rs) | Automated diagnostics & launch policy guards | `Refusal`, `refusal_of_with`, crash context capture |
+
+## Feature Flags
+
+| Feature | Default | Description |
+| :--- | :--- | :--- |
+| `archive-zip` | **Yes** | Built-in ZIP game archive reader. |
+| `archive-7z` | **Yes** | 7-Zip (`.7z`) archive reader (via `sevenz-rust2`). |
+| `archive-rar` | **Yes** | RAR (`.rar`) archive reader (via `rars`). |
+| `bundled-sample` | No | Bundles sample assets for standalone sample builds. |
+| `native-audio` | No | Native audio backend powered by `rodio` and `rustysynth`. |
+| `winit-keys` | No | Keyboard scancode mapping for `winit` desktop windowing. |
+| `mem-stats` | No | Detailed memory accounting and cache footprint telemetry. |
+| `gpu` | No | Draws frames with the hardware scene rasterizer (`EngineHost::attach_gpu_renderer`, `wolf_render::gpu::GpuRenderer`); native frontends enable it. Without a renderer, or for a frame it cannot draw identically, the CPU rasterizer draws. |
+| `test-support` | No | In-memory ZIP, 7z, and RAR builders used by frontend test suites. |
+
+> **Web builds (`wasm32`):** Compile with `--no-default-features --features archive-zip` to produce lean WASM binaries without native I/O or multi-threading crates.
+
+## Usage Example
+
+```rust
+use wolf_host::preferences::{SettingsStore, default_settings_path};
+
+// Load persistent settings (missing or malformed files fall back cleanly to defaults)
+let store = SettingsStore::new(default_settings_path());
+let settings = store.load();
+println!("Master Volume: {}%", settings.master_volume);
+```
+
+---
+
+## In-Depth Documentation
+
+* [**Host Architecture, VFS & Audio Synthesis**](https://mysterken.github.io/EasyWolf/explanation/internals_host.html): Architecture of the lock-free audio synthesis ring, archive mounting, and translation patch layering.
+* [**API Documentation (rustdoc)**](https://mysterken.github.io/EasyWolf/api/wolf_host/): Full public API reference.
+
+## Testing & Quality Assurance
+
+```bash
+# Run host unit tests
+cargo test -p wolf-host
+
+# Run host unit tests with native audio features enabled
+cargo test -p wolf-host --features native-audio
+```

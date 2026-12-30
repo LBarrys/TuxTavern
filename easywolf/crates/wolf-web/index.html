@@ -1,0 +1,2119 @@
+<!doctype html>
+<!-- crates/wolf-web/index.html -->
+<!--
+  EasyWolf browser runner. Build with `crates/wolf-web/build.sh [DATA_DIR]`,
+  then serve this folder over HTTP (for example
+  `python3 -m http.server -d crates/wolf-web 8080`).
+
+  The game is read from `game/`: `game/manifest.json` lists the files of
+  `game/Data/` to fetch. Another folder can be named with `?game=URL/`;
+  `?unit=game` moves characters in the game's own unit (half tiles in the
+  Sample Game). `?game=URL/` without a manifest runs the synthetic room.
+
+  With neither `?game=` nor a manifest the page asks for a game: drop a
+  `.zip`, `.7z` or `.rar` archive or a game folder (the `Data` folder may be anywhere inside,
+  or be a `Data.wolf`) on it, or pick one with its buttons. Nothing is
+  uploaded; the game is read in the browser. Dropping another game
+  while one runs switches to it. Saves are kept per game title.
+
+  MIDI music plays through a SoundFont, the first of: a `.sf2` in the
+  dropped archive or folder; `game/soundfont.sf2` (build.sh links one), or
+  the one `?soundfont=URL` names (`?soundfont=` for none at all); the default
+  SoundFont this browser kept from an earlier game (CacheStorage
+  `easywolf-soundfont-v1`); the default fetched from `assets/soundfont.sf2`
+  or the mirrors in DEFAULT_SOUNDFONT_URLS, and then kept. It is loaded once
+  the game runs, and not at all for a streamed game whose archive holds no
+  MIDI music. Audio starts on the first key, click or touch, as browsers
+  require.
+
+  A streamed game (`?stream=game.zip`) shows how much of its archive is
+  stored as a thin bar along the bottom edge, which fades out when all of it
+  is.
+
+  A repacked page can name its archive instead of the URL: with
+  <meta name="easywolf-autoboot" content="game.zip"> in the head, the page
+  streams that archive (resolved against the page's own URL) when `?stream=`
+  is absent. `?stream=` wins over the tag; an absent or empty tag leaves the
+  drop screen as it is.
+
+  A repacked page can also show a splash while the engine loads: with the
+  head tags easywolf-splash (the image URL, `splash.png`), easywolf-splash-bg
+  (a #RRGGBB background) and easywolf-splash-ms (the least time it shows, in
+  ms), a full-window overlay with that image centred on that colour is drawn
+  before the WebAssembly module is fetched, and fades out on the first frame
+  of the game (or when the drop screen or an error is shown instead), not
+  before easywolf-splash-ms have passed. The tags easywolf-title and
+  easywolf-description, when present, keep the creator's title and
+  description in the tab and the link-preview tags over the game's own, and
+  easywolf-links holds the creator's links as JSON ({label, url} objects).
+  A page with none of these tags shows no splash.
+
+  Text is drawn from TrueType / OpenType fonts. The font files in the
+  game's Data folder are used for the families Game.dat names; when the
+  game brings none for its primary font, Noto Sans JP (SIL Open Font
+  License, from jsDelivr) is fetched in the background, or the font
+  `?font=URL` names (`?font=` for none: the built-in bitmap font). Text
+  appears in the bitmap font until the font has loaded.
+
+  On touch screens a gamepad overlays the game: a D-pad (left) and Z
+  (confirm), X (cancel / menu), C and Shift (both sub) on the right.
+
+  While the game asks for text, a hidden input takes the focus: IME
+  composition works, and touch screens raise their keyboard with Cancel and
+  OK buttons above it in place of the gamepad.
+
+  Gamepads with the standard mapping play too: D-pad or left stick to
+  move, A / Cross confirm, B / Circle cancel, X / Square / L1 / L2 sub.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#121212">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="EasyWolf">
+  <title>EasyWolf</title>
+  <meta name="description" content="Play WOLF RPG Editor games directly in your browser with EasyWolf, a high-performance WebAssembly clean-room engine.">
+  <meta name="keywords" content="WOLF RPG Editor, EasyWolf, RPG, WebAssembly, HTML5, Retro Gaming">
+  <meta property="og:type" content="video_game">
+  <meta property="og:site_name" content="EasyWolf">
+  <meta property="og:title" content="EasyWolf">
+  <meta property="og:description" content="Play WOLF RPG Editor games in browser with EasyWolf.">
+  <meta property="og:image" content="icon-192.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="EasyWolf">
+  <meta name="twitter:description" content="Play WOLF RPG Editor games in browser with EasyWolf.">
+  <meta name="twitter:image" content="icon-192.png">
+  <script id="easywolf-game-schema" type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "VideoGame",
+    "name": "EasyWolf",
+    "description": "Clean-room WOLF RPG Editor WebAssembly runtime",
+    "gamePlatform": "Web Browser",
+    "applicationCategory": "Game",
+    "operatingSystem": "Any"
+  }
+  </script>
+  <style>
+    :root {
+      --backdrop: #000;
+      --status-text: #c8c8d0;
+      --status-error: #ff8a80;
+      --pad-fill: rgb(255 255 255 / 0.16);
+      --pad-held: rgb(255 255 255 / 0.42);
+      --pad-edge: rgb(255 255 255 / 0.38);
+      --pad-label: rgb(255 255 255 / 0.85);
+      --pad-gap: 16px;
+      --pad-size: min(38vmin, 176px);
+    }
+
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: var(--backdrop);
+      /* A game page: no pinch zoom, double-tap zoom or pull to refresh. */
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+
+    /* The canvas runs at the game's resolution; CSS scales it to the
+       viewport, keeping its aspect ratio (letterbox or pillarbox) and its
+       pixels sharp. */
+    #wolf-canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      width: 100dvw;
+      height: 100dvh;
+      object-fit: contain;
+      image-rendering: pixelated;
+      background: var(--backdrop);
+      outline: none;
+      touch-action: none;
+    }
+
+    #status {
+      position: fixed;
+      inset: auto 0 1.5rem;
+      margin: 0;
+      text-align: center;
+      font: 0.875rem/1.4 system-ui, sans-serif;
+      color: var(--status-text);
+      pointer-events: none;
+    }
+
+    #status[data-error] {
+      color: var(--status-error);
+    }
+
+    /* The top bar: progress of a game being opened, the hint while dragging over a
+       running game, and why a dropped game did not load. */
+    #toast {
+      position: fixed;
+      inset: 0 0 auto;
+      z-index: 3;
+      margin: 0;
+      padding: calc(0.5rem + env(safe-area-inset-top)) 1rem 0.5rem;
+      text-align: center;
+      font: 0.875rem/1.4 system-ui, sans-serif;
+      color: var(--status-text);
+      background: rgb(0 0 0 / 0.78);
+      pointer-events: none;
+    }
+
+    #toast[hidden] {
+      display: none;
+    }
+
+    #toast[data-error] {
+      color: var(--status-error);
+    }
+
+    /* Asks for a game when the page was given none. */
+    #dropzone {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      display: grid;
+      place-items: center;
+      padding: 1rem;
+      box-sizing: border-box;
+      background: var(--backdrop);
+      color: var(--status-text);
+      font: 1rem/1.5 system-ui, sans-serif;
+      touch-action: auto;
+    }
+
+    #dropzone[hidden] {
+      display: none;
+    }
+
+    .drop-target {
+      display: grid;
+      justify-items: center;
+      gap: 1.25rem;
+      box-sizing: border-box;
+      width: min(100%, 36rem);
+      padding: clamp(1.5rem, 6vmin, 3.5rem) 1.5rem;
+      border: 2px dashed var(--pad-edge);
+      border-radius: 16px;
+      background: var(--pad-fill);
+      text-align: center;
+      transition: border-color 0.12s, background-color 0.12s, box-shadow 0.12s;
+    }
+
+    #dropzone[data-active] .drop-target {
+      border-color: var(--pad-held);
+      background: var(--pad-held);
+      box-shadow: 0 0 0 4px var(--pad-fill), 0 0 32px var(--pad-held);
+    }
+
+    .drop-title {
+      margin: 0;
+      font-size: clamp(1.1rem, 4vmin, 1.5rem);
+      font-weight: 600;
+      color: var(--pad-label);
+    }
+
+    .drop-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.75rem;
+    }
+
+    .drop-actions button {
+      min-height: 2.75rem;
+      margin: 0;
+      padding: 0 1.25rem;
+      border: 1px solid var(--pad-edge);
+      border-radius: 8px;
+      background: var(--pad-fill);
+      color: var(--pad-label);
+      font: 600 1rem/1 system-ui, sans-serif;
+      cursor: pointer;
+    }
+
+    .drop-actions button:hover,
+    .drop-actions button:focus-visible {
+      background: var(--pad-held);
+    }
+
+    .drop-badges {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.5rem;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      font-size: 0.75rem;
+    }
+
+    .drop-note {
+      margin: 0;
+      max-width: 28rem;
+      font-size: 0.8rem;
+      opacity: 0.8;
+    }
+
+    .drop-keys {
+      width: min(100%, 28rem);
+      font-size: 0.8rem;
+      text-align: left;
+    }
+
+    .drop-keys summary {
+      cursor: pointer;
+      text-align: center;
+      opacity: 0.8;
+    }
+
+    .drop-keys textarea {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 6rem;
+      margin: 0.5rem 0;
+      padding: 0.5rem;
+      border: 1px solid var(--pad-edge);
+      border-radius: 8px;
+      background: transparent;
+      color: inherit;
+      font: 0.8rem/1.4 ui-monospace, monospace;
+      resize: vertical;
+    }
+
+    .drop-keys .drop-actions button {
+      min-height: 2.25rem;
+      padding: 0 1rem;
+      font-size: 0.85rem;
+    }
+
+    .drop-keys-status {
+      margin: 0.5rem 0 0;
+      text-align: center;
+    }
+
+    .drop-keys-status[data-error] {
+      color: var(--status-error);
+    }
+
+    .drop-badges li {
+      padding: 0.15rem 0.6rem;
+      border: 1px solid var(--pad-edge);
+      border-radius: 999px;
+    }
+
+    /* A game runs and a drag is over the page: the canvas lights up. */
+    :root[data-dragging] #wolf-canvas {
+      outline: 4px solid var(--pad-held);
+      outline-offset: -4px;
+    }
+
+    #file-pickers {
+      display: none;
+    }
+
+    /* The touch gamepad: shown on touch screens (a coarse pointer, or once
+       the page is touched), hidden where a mouse is the pointer. */
+    #touch-pad {
+      display: none;
+    }
+
+    @media (pointer: coarse) {
+      #touch-pad {
+        display: block;
+      }
+    }
+
+    :root[data-touch] #touch-pad {
+      display: block;
+    }
+
+    /* The player's gamepad settings (the in-game settings, F2 or the gear): the game sets
+       --pad-alpha and --pad-scale on the root element, 1 each at the defaults, and the
+       data-pad-layout and data-left-handed attributes. Only the gamepad reads them. */
+    #touch-pad {
+      /* Frosted acrylic, as the Android gamepad draws it: dark glass with a light pane over
+         it, a rim and a faint specular edge; lit glass and a halo while held. */
+      --pad-fill: rgb(20 20 26 / calc(0.255 * var(--pad-alpha, 1)));
+      --pad-pane: rgb(255 255 255 / calc(0.11 * var(--pad-alpha, 1)));
+      --pad-edge: rgb(255 255 255 / calc(0.37 * var(--pad-alpha, 1)));
+      --pad-spec: rgb(255 255 255 / calc(0.18 * var(--pad-alpha, 1)));
+      --pad-label: rgb(255 255 255 / calc(0.76 * var(--pad-alpha, 1)));
+      --pad-held: rgb(255 255 255 / calc(0.57 * var(--pad-alpha, 1)));
+      --pad-glow: rgb(255 255 255 / calc(0.22 * var(--pad-alpha, 1)));
+      --pad-size: calc(min(38vmin, 176px) * var(--pad-scale, 1));
+      /* What the pack's touch-layout offsets are fractions of. */
+      --pad-unit: min(100vmin, 1080px);
+      --pad-glass: linear-gradient(var(--pad-pane), var(--pad-pane)), var(--pad-fill);
+    }
+
+    /* The off layout leaves every finger to the game, and the open settings
+       modal covers the screen: no gamepad under it to take its touches. */
+    :root[data-pad-layout="off"] #touch-pad,
+    :root[data-settings-open] #touch-pad {
+      display: none !important;
+    }
+
+    #touch-pad,
+    #touch-pad * {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* The pack's touch layout ([controls.touch_layout] of easywolf.toml): the game sets
+       --pad-dpad-dx, --pad-dpad-dy, --pad-buttons-dx and --pad-buttons-dy on the root element, each
+       a fraction of --pad-unit (the shorter side of the window, at most 1080px, as the Android
+       gamepad measures). x moves a cluster inward from its own side's edge, so the left-handed
+       mirror needs no sign; y moves it up from the bottom edge. Each inset is clamped to keep the
+       whole cluster in the window. data-pad-arrangement picks the buttons' shape (diamond, arc,
+       row); the same placement as the Android gamepad. Unset, every offset is 0. */
+    .pad-cluster {
+      position: fixed;
+      width: var(--pad-size);
+      aspect-ratio: 1;
+      --cluster-w: var(--pad-size);
+      --cluster-h: var(--pad-size);
+      --cluster-dy: 0;
+      bottom: clamp(
+        0px,
+        calc(var(--pad-gap) + env(safe-area-inset-bottom) + var(--cluster-dy) * var(--pad-unit)),
+        calc(100% - var(--cluster-h))
+      );
+    }
+
+    /* One touch area; the direction under the finger is worked out from the
+       touch's angle, so a thumb can slide between directions. The root's
+       data-dpad-style picks its look: cross_4way, octagon_8way, joystick, or
+       dynamic_joystick, which has no directional control at all. The control's
+       data-dir holds the directions held, a diagonal being two. */
+    .dpad {
+      --cluster-dy: var(--pad-dpad-dy, 0);
+      left: clamp(
+        0px,
+        calc(var(--pad-gap) + env(safe-area-inset-left) + var(--pad-dpad-dx, 0) * var(--pad-unit)),
+        calc(100% - var(--cluster-w))
+      );
+      display: grid;
+      grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+    }
+
+    .dpad-arm,
+    .dpad-corner,
+    .dpad-hub,
+    .buttons button {
+      background: var(--pad-glass);
+      border: 1px solid var(--pad-edge);
+      box-shadow: inset 0 1px 0 var(--pad-spec);
+      transition: transform 60ms ease-out, background-color 60ms ease-out;
+    }
+
+    @supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
+      .dpad-arm,
+      .dpad-corner,
+      .dpad-hub,
+      .dpad-knob,
+      .buttons button {
+        -webkit-backdrop-filter: blur(8px);
+        backdrop-filter: blur(8px);
+      }
+    }
+
+    .dpad-arm {
+      display: grid;
+      place-items: center;
+      color: var(--pad-label);
+      font: 600 calc(var(--pad-size) / 9) / 1 system-ui, sans-serif;
+    }
+
+    .dpad-arm[data-arm="up"] { grid-area: 1 / 2; border-radius: 8px 8px 0 0; }
+    .dpad-arm[data-arm="left"] { grid-area: 2 / 1; border-radius: 8px 0 0 8px; }
+    .dpad-arm[data-arm="right"] { grid-area: 2 / 3; border-radius: 0 8px 8px 0; }
+    .dpad-arm[data-arm="down"] { grid-area: 3 / 2; border-radius: 0 0 8px 8px; }
+
+    .dpad-hub {
+      grid-area: 2 / 2;
+      border-radius: 50%;
+    }
+
+    /* The diagonal facets of the octagon, and the joystick's knob: only those styles show them. */
+    .dpad-corner,
+    .dpad-knob {
+      display: none;
+    }
+
+    .dpad-corner {
+      place-items: center;
+      color: var(--pad-label);
+      font: 600 calc(var(--pad-size) / 22) / 1 system-ui, sans-serif;
+    }
+
+    .dpad-corner[data-corner="up left"] { grid-area: 1 / 1; clip-path: polygon(34% 0, 100% 0, 100% 100%, 0 100%, 0 34%); }
+    .dpad-corner[data-corner="up right"] { grid-area: 1 / 3; clip-path: polygon(0 0, 66% 0, 100% 34%, 100% 100%, 0 100%); }
+    .dpad-corner[data-corner="down left"] { grid-area: 3 / 1; clip-path: polygon(0 0, 100% 0, 100% 100%, 34% 100%, 0 66%); }
+    .dpad-corner[data-corner="down right"] { grid-area: 3 / 3; clip-path: polygon(0 0, 100% 0, 100% 66%, 66% 100%, 0 100%); }
+
+    :root[data-dpad-style="octagon_8way"] .dpad-corner {
+      display: grid;
+    }
+
+    :root[data-dpad-style="octagon_8way"] .dpad-arm {
+      border-radius: 0;
+    }
+
+    /* The joystick: a round glass base with a ring at the dead zone, and a thumb knob that
+       follows the finger (the page sets --knob-x and --knob-y, in pixels, within the base). */
+    :root[data-dpad-style="joystick"] .dpad {
+      display: block;
+      border-radius: 50%;
+      background: var(--pad-glass);
+      border: 1px solid var(--pad-edge);
+    }
+
+    :root[data-dpad-style="joystick"] .dpad::before {
+      content: "";
+      position: absolute;
+      inset: 35%;
+      border-radius: 50%;
+      border: 1px solid var(--pad-spec);
+    }
+
+    :root[data-dpad-style="joystick"] .dpad-arm,
+    :root[data-dpad-style="joystick"] .dpad-hub {
+      display: none;
+    }
+
+    :root[data-dpad-style="joystick"] .dpad-knob {
+      display: block;
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 38%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: var(--pad-glass);
+      border: 1px solid var(--pad-edge);
+      box-shadow: inset 0 1px 0 var(--pad-spec), inset 0 0 0 4px var(--pad-spec);
+      transform: translate(-50%, -50%) translate(var(--knob-x, 0px), var(--knob-y, 0px));
+    }
+
+    :root[data-dpad-style="joystick"] .dpad[data-pressed] .dpad-knob {
+      background: var(--pad-held);
+      box-shadow: 0 0 0 calc(var(--pad-size) / 40) var(--pad-glow), inset 0 0 0 4px var(--pad-spec);
+    }
+
+    /* Dynamic joystick leaves the whole screen to the game's own tap and drag; the buttons stay. */
+    :root[data-dpad-style="dynamic_joystick"] #touch-pad .dpad {
+      display: none !important;
+    }
+
+    /* Held glass lights up, sinks a little and glows. */
+    .dpad[data-dir~="up"] [data-arm="up"],
+    .dpad[data-dir~="down"] [data-arm="down"],
+    .dpad[data-dir~="left"] [data-arm="left"],
+    .dpad[data-dir~="right"] [data-arm="right"],
+    .dpad[data-dir~="up"][data-dir~="left"] [data-corner="up left"],
+    .dpad[data-dir~="up"][data-dir~="right"] [data-corner="up right"],
+    .dpad[data-dir~="down"][data-dir~="left"] [data-corner="down left"],
+    .dpad[data-dir~="down"][data-dir~="right"] [data-corner="down right"],
+    .buttons button[data-held],
+    .buttons button:active {
+      background: var(--pad-held);
+      transform: scale(0.94);
+    }
+
+    .buttons button[data-held],
+    .buttons button:active {
+      box-shadow: 0 0 0 calc(var(--pad-size) / 36) var(--pad-glow), inset 0 1px 0 var(--pad-spec);
+    }
+
+    /* The octagon lights a diagonal as one wedge: its cardinal neighbours stay dark. */
+    :root[data-dpad-style="octagon_8way"] .dpad[data-dir~="up"][data-dir~="left"] [data-arm="up"],
+    :root[data-dpad-style="octagon_8way"] .dpad[data-dir~="up"][data-dir~="left"] [data-arm="left"],
+    :root[data-dpad-style="octagon_8way"] .dpad[data-dir~="up"][data-dir~="right"] [data-arm="up"],
+    :root[data-dpad-style="octagon_8way"] .dpad[data-dir~="up"][data-dir~="right"] [data-arm="right"],
+    :root[data-dpad-style="octagon_8way"] .dpad[data-dir~="down"][data-dir~="left"] [data-arm="down"],
+    :root[data-dpad-style="octagon_8way"] .dpad[data-dir~="down"][data-dir~="left"] [data-arm="left"],
+    :root[data-dpad-style="octagon_8way"] .dpad[data-dir~="down"][data-dir~="right"] [data-arm="down"],
+    :root[data-dpad-style="octagon_8way"] .dpad[data-dir~="down"][data-dir~="right"] [data-arm="right"] {
+      background: var(--pad-glass);
+      transform: none;
+    }
+
+    :root[data-left-handed] .dpad {
+      left: auto;
+      right: clamp(
+        0px,
+        calc(var(--pad-gap) + env(safe-area-inset-right) + var(--pad-dpad-dx, 0) * var(--pad-unit)),
+        calc(100% - var(--cluster-w))
+      );
+    }
+
+    :root[data-left-handed] .buttons {
+      right: auto;
+      left: clamp(
+        0px,
+        calc(var(--pad-gap) + env(safe-area-inset-left) + var(--pad-buttons-dx, 0) * var(--pad-unit)),
+        calc(100% - var(--cluster-w))
+      );
+    }
+
+    .buttons {
+      --btn: calc(var(--pad-size) * 0.45);
+      --cluster-dy: var(--pad-buttons-dy, 0);
+      right: clamp(
+        0px,
+        calc(var(--pad-gap) + env(safe-area-inset-right) + var(--pad-buttons-dx, 0) * var(--pad-unit)),
+        calc(100% - var(--cluster-w))
+      );
+      display: grid;
+      grid-template: repeat(2, 1fr) / repeat(2, 1fr);
+      gap: 10%;
+    }
+
+    /* A row along the bottom edge: Confirm nearest the corner, then Cancel, Sub and Dash going
+       inward (the order flips with the hand, as the corner does). */
+    :root[data-pad-arrangement="row"] .buttons {
+      --cluster-w: calc(var(--btn) * 4.3);
+      --cluster-h: var(--btn);
+      width: var(--cluster-w);
+      height: var(--cluster-h);
+      aspect-ratio: auto;
+      display: flex;
+      gap: calc(var(--btn) * 0.1);
+    }
+
+    :root[data-pad-arrangement="row"] .buttons button {
+      flex: none;
+      width: var(--btn);
+      height: var(--btn);
+    }
+
+    :root[data-pad-arrangement="row"] .buttons button[data-button="dash"] { order: 0; }
+    :root[data-pad-arrangement="row"] .buttons button[data-button="sub"] { order: 1; }
+    :root[data-pad-arrangement="row"] .buttons button[data-button="cancel"] { order: 2; }
+    :root[data-pad-arrangement="row"] .buttons button[data-button="confirm"] { order: 3; }
+    :root[data-pad-arrangement="row"][data-left-handed] .buttons button[data-button="confirm"] { order: 0; }
+    :root[data-pad-arrangement="row"][data-left-handed] .buttons button[data-button="cancel"] { order: 1; }
+    :root[data-pad-arrangement="row"][data-left-handed] .buttons button[data-button="sub"] { order: 2; }
+    :root[data-pad-arrangement="row"][data-left-handed] .buttons button[data-button="dash"] { order: 3; }
+
+    /* An arc around the thumb, up and inward from the bottom corner: the buttons sit 2.6 button
+       widths from the corner button's centre, Cancel along the bottom edge, Confirm at 30
+       degrees, Sub at 60 and Dash straight up the side. */
+    :root[data-pad-arrangement="arc"] .buttons {
+      --arm: calc(var(--btn) * 2.6);
+      --cluster-w: calc(var(--arm) + var(--btn));
+      --cluster-h: calc(var(--arm) + var(--btn));
+      width: var(--cluster-w);
+      height: var(--cluster-h);
+      aspect-ratio: auto;
+      display: block;
+    }
+
+    :root[data-pad-arrangement="arc"] .buttons button {
+      position: absolute;
+      width: var(--btn);
+      height: var(--btn);
+    }
+
+    :root[data-pad-arrangement="arc"] .buttons button[data-button="cancel"] { right: var(--arm); bottom: 0; }
+    :root[data-pad-arrangement="arc"] .buttons button[data-button="confirm"] {
+      right: calc(var(--arm) * 0.866);
+      bottom: calc(var(--arm) * 0.5);
+    }
+    :root[data-pad-arrangement="arc"] .buttons button[data-button="sub"] {
+      right: calc(var(--arm) * 0.5);
+      bottom: calc(var(--arm) * 0.866);
+    }
+    :root[data-pad-arrangement="arc"] .buttons button[data-button="dash"] { right: 0; bottom: var(--arm); }
+
+    :root[data-pad-arrangement="arc"][data-left-handed] .buttons button[data-button="cancel"] { left: var(--arm); right: auto; }
+    :root[data-pad-arrangement="arc"][data-left-handed] .buttons button[data-button="confirm"] {
+      left: calc(var(--arm) * 0.866);
+      right: auto;
+    }
+    :root[data-pad-arrangement="arc"][data-left-handed] .buttons button[data-button="sub"] {
+      left: calc(var(--arm) * 0.5);
+      right: auto;
+    }
+    :root[data-pad-arrangement="arc"][data-left-handed] .buttons button[data-button="dash"] { left: 0; right: auto; }
+
+    /* The pack's pad_buttons (easywolf.toml) narrows the cluster; the grid keeps its places, so
+       Confirm and Cancel stay where they are. The same rule as Rust's
+       PadLook::shows_button: two = Confirm and Cancel, three adds Sub, four and classic add Dash. */
+    :root[data-pad-buttons="two"] .buttons button[data-button="sub"],
+    :root[data-pad-buttons="two"] .buttons button[data-button="dash"],
+    :root[data-pad-buttons="three"] .buttons button[data-button="dash"] {
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .buttons button {
+      margin: 0;
+      padding: 0;
+      border-radius: 50%;
+      color: var(--pad-label);
+      font: 600 calc(var(--pad-size) / 8) / 1 system-ui, sans-serif;
+    }
+
+    /* The game's input box takes the keyboard through this hidden input,
+       which must stay rendered (not display: none) for touch screens to
+       raise their keyboard for it. 16px stops iOS zooming the page. */
+    #wolf-ime-input {
+      position: fixed;
+      left: 0;
+      bottom: 0;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      opacity: 0;
+      pointer-events: none;
+      font-size: 16px;
+    }
+
+    /* Touch buttons for the input box, which a soft keyboard has no Escape
+       key for; shown on touch screens while the box is open. */
+    #ime-actions {
+      display: none;
+    }
+
+    :root[data-text-entry] #touch-pad {
+      display: none !important;
+    }
+
+    @media (pointer: coarse) {
+      :root[data-text-entry] #ime-actions {
+        display: flex;
+      }
+    }
+
+    :root[data-touch][data-text-entry] #ime-actions {
+      display: flex;
+    }
+
+    #ime-actions {
+      position: fixed;
+      inset: 0 0 auto;
+      justify-content: flex-end;
+      gap: var(--pad-gap);
+      padding: calc(var(--pad-gap) / 2) var(--pad-gap);
+      padding-top: calc(var(--pad-gap) / 2 + env(safe-area-inset-top));
+    }
+
+    #ime-actions button {
+      min-width: 5.5rem;
+      min-height: 2.75rem;
+      margin: 0;
+      padding: 0 1rem;
+      border: 1px solid var(--pad-edge);
+      border-radius: 8px;
+      background: var(--pad-held);
+      color: var(--pad-label);
+      font: 600 1rem/1 system-ui, sans-serif;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* How far a streamed game is stored locally: a hairline at the bottom
+       edge that fills as the archive downloads, with a button above its
+       right end that has the rest downloaded at once; both fade out when
+       the archive is stored. */
+    .stream-container {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      z-index: 100;
+      pointer-events: none;
+      transition: opacity 0.8s ease-out;
+    }
+    .stream-container[data-fading] { opacity: 0; }
+    .stream-btn {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      padding: 6px 12px;
+      font: 600 12px/1.2 system-ui, sans-serif;
+      color: #fff;
+      background: rgba(0, 0, 0, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 14px;
+      cursor: pointer;
+      pointer-events: auto;
+      touch-action: manipulation;
+    }
+    .stream-btn:hover:not(:disabled) { background: rgba(0, 0, 0, 0.75); }
+    .stream-btn:disabled { cursor: default; }
+    .stream-container[data-complete] .stream-btn { color: #00e676; border-color: #00e676; }
+    .stream-bar {
+      height: 3px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .stream-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #4fc3f7, #00e676);
+      box-shadow: 0 0 6px rgba(0, 230, 118, 0.5);
+      transition: width 0.3s ease-out;
+    }
+    .stream-container[data-complete] .stream-fill { background: #00e676; }
+
+    /* The splash of a repacked page (the easywolf-splash tags): over everything
+       until the first frame, then faded out and removed. */
+    #easywolf-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #08090c;
+      opacity: 1;
+      transition: opacity 0.4s ease-out;
+      touch-action: none;
+    }
+    #easywolf-splash[data-leaving] { opacity: 0; pointer-events: none; }
+    #easywolf-splash img {
+      max-width: 80vw;
+      max-height: 80vh;
+      max-width: 80dvw;
+      max-height: 80dvh;
+      object-fit: contain;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #easywolf-splash { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- The splash of a repacked page, drawn at once, before the module below is
+       fetched; `window.easywolfSplash.hide()` fades it out (once its least
+       time has passed). A page without the easywolf-splash tag gets a no-op. -->
+  <script>
+    (() => {
+      const meta = (name) =>
+        document.querySelector(`meta[name='${name}']`)?.content.trim() ?? "";
+      const src = meta("easywolf-splash");
+      if (src === "") {
+        window.easywolfSplash = { hide() {} };
+        return;
+      }
+      const overlay = document.createElement("div");
+      overlay.id = "easywolf-splash";
+      overlay.setAttribute("aria-hidden", "true");
+      const background = meta("easywolf-splash-bg");
+      if (/^#[0-9a-f]{3,8}$/i.test(background)) overlay.style.background = background;
+      const image = document.createElement("img");
+      image.alt = "";
+      image.decoding = "async";
+      image.src = new URL(src, location.href).href;
+      overlay.append(image);
+      document.body.prepend(overlay);
+      const minimum = Math.min(Math.max(Number.parseInt(meta("easywolf-splash-ms"), 10) || 0, 0), 5000);
+      const shownAt = performance.now();
+      let leaving = false;
+      const remove = () => overlay.remove();
+      const hide = () => {
+        if (leaving) return;
+        leaving = true;
+        const wait = Math.max(0, minimum - (performance.now() - shownAt));
+        setTimeout(() => {
+          overlay.dataset.leaving = "";
+          overlay.addEventListener("transitionend", remove, { once: true });
+          // No transition runs under reduced motion or in a hidden tab.
+          setTimeout(remove, 600);
+        }, wait);
+      };
+      window.easywolfSplash = { hide };
+      // A game that never starts must not leave the page covered for good.
+      setTimeout(hide, 30000);
+    })();
+  </script>
+  <canvas id="wolf-canvas" width="320" height="240" tabindex="0"
+          aria-label="EasyWolf game screen"></canvas>
+  <p id="status" role="status">Loading…</p>
+  <p id="toast" role="status" hidden></p>
+  <div id="stream-container" class="stream-container" hidden>
+    <button id="stream-download-btn" class="stream-btn" type="button" title="Preload full game for offline play">⚡ Download Full Game</button>
+    <div id="stream-progress" class="stream-bar">
+      <div id="stream-fill" class="stream-fill"></div>
+    </div>
+  </div>
+
+  <!-- Shown when the page has no game to fetch. -->
+  <div id="dropzone" role="region" aria-label="Load a game" hidden>
+    <div class="drop-target">
+      <p class="drop-title">Drop a WOLF RPG Editor game (.zip, .7z, .rar or folder) here to play</p>
+      <div class="drop-actions">
+        <button type="button" data-pick="zip">Choose Archive (.zip / .7z / .rar)</button>
+        <button type="button" data-pick="folder">Choose Game Folder</button>
+      </div>
+      <ul class="drop-badges" aria-label="Supported formats">
+        <li>WOLF v2.xx</li>
+        <li>WOLF v3.xx</li>
+        <li>.wolf game packages</li>
+      </ul>
+      <p class="drop-note">
+        Your game stays on your device: nothing is uploaded. Games that use the
+        editor's Pro protection are not supported.
+      </p>
+      <details class="drop-keys">
+        <summary>Archive keys (optional)</summary>
+        <textarea id="keys-text" rows="6" spellcheck="false" autocomplete="off"
+                  autocapitalize="off" aria-label="Archive keys file text"
+                  placeholder="paste keys.toml here"></textarea>
+        <div class="drop-actions">
+          <button type="button" id="keys-import">Import</button>
+          <button type="button" id="keys-clear">Clear</button>
+        </div>
+        <p class="drop-note">
+          A keys.toml file can also be dropped here. It is kept in this browser
+          only and never uploaded.
+        </p>
+        <p id="keys-status" class="drop-keys-status" role="status" hidden></p>
+      </details>
+    </div>
+  </div>
+  <div id="file-pickers" hidden>
+    <input id="pick-zip" type="file" accept=".zip,.7z,.rar,application/zip,application/x-7z-compressed,application/vnd.rar" tabindex="-1">
+    <input id="pick-folder" type="file" webkitdirectory multiple tabindex="-1">
+  </div>
+
+  <!-- Touch alternatives to the keyboard keys; out of the tab order and
+       hidden from assistive technology, which use the keyboard. -->
+  <div id="touch-pad" aria-hidden="true">
+    <div class="pad-cluster dpad" data-dpad>
+      <span class="dpad-corner" data-corner="up left">◆</span>
+      <span class="dpad-arm" data-arm="up">▲</span>
+      <span class="dpad-corner" data-corner="up right">◆</span>
+      <span class="dpad-arm" data-arm="left">◀</span>
+      <span class="dpad-hub"></span>
+      <span class="dpad-arm" data-arm="right">▶</span>
+      <span class="dpad-corner" data-corner="down left">◆</span>
+      <span class="dpad-arm" data-arm="down">▼</span>
+      <span class="dpad-corner" data-corner="down right">◆</span>
+      <span class="dpad-knob"></span>
+    </div>
+    <div class="pad-cluster buttons">
+      <button type="button" tabindex="-1" data-button="sub">C</button>
+      <button type="button" tabindex="-1" data-button="cancel">X</button>
+      <button type="button" tabindex="-1" data-button="dash">⇧</button>
+      <button type="button" tabindex="-1" data-button="confirm">Z</button>
+    </div>
+  </div>
+
+  <!-- The focus goes here while the game asks for text: IME composition and
+       touch keyboards need a real input. -->
+  <input id="wolf-ime-input" type="text" autocomplete="off" autocorrect="off"
+         autocapitalize="off" spellcheck="false" enterkeyhint="done"
+         tabindex="-1" aria-hidden="true">
+
+  <!-- Touch alternatives to Escape and Enter for the input box. Pressing a
+       button keeps the keyboard's focus (mousedown is not defaulted). -->
+  <div id="ime-actions" aria-hidden="true">
+    <button type="button" tabindex="-1" data-ime-action="cancel">Cancel</button>
+    <button type="button" tabindex="-1" data-ime-action="submit">OK</button>
+  </div>
+
+  <!-- The offline shell (sw.js): the page, engine and icons open with no
+       network once visited. Game data is never touched by it. The worker is
+       fetched past the HTTP cache so a new one is seen at once, and a page
+       that a newer worker takes over reloads once to run the new files. -->
+  <script>
+    if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || reloading) return;
+        reloading = true;
+        window.location.reload();
+      });
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+          console.info('[EasyWolf PWA] Service worker registered:', reg.scope);
+          reg.update().catch(() => {});
+        }).catch((err) => {
+          console.warn('[EasyWolf PWA] Service worker registration failed:', err);
+        });
+      });
+    }
+  </script>
+
+  <script type="module">
+    /** The build the server holds now (`pkg/version.json`), or null when it
+        cannot be read (offline, or a deployment without the file). */
+    const fetchBuildVersion = async () => {
+      try {
+        const response = await fetch("./pkg/version.json", { cache: "no-store" });
+        if (!response.ok) return null;
+        const data = await response.json();
+        return typeof data.version === "string" && data.version !== "" ? data.version : null;
+      } catch {
+        return null;
+      }
+    };
+    /** The build this page runs; its files are requested with it as a query
+        so a rebuilt module is never served from an older cached copy. */
+    const loadedVersion = await fetchBuildVersion();
+    const versionQuery = loadedVersion === null ? "" : `?v=${encodeURIComponent(loadedVersion)}`;
+    const { default: init, WebGame, stream_game, stored_archive_size } =
+      await import(`./pkg/wolf_web.js${versionQuery}`);
+
+    const status = document.getElementById("status");
+    const params = new URLSearchParams(location.search);
+    const gameUrl = new URL(params.get("game") ?? "game/", location.href);
+    /** Requests in flight at once while fetching the Data folder. */
+    const PARALLEL_FETCHES = 16;
+    /** The SoundFont's URL; empty for none. */
+    const soundfontUrl = params.get("soundfont") ?? new URL("soundfont.sf2", gameUrl).href;
+    /** Where the default SoundFont is fetched from, in order, when neither
+        the game nor `soundfontUrl` supplies one: a copy next to this page
+        that the site's owner hosts, then any mirrors (a General MIDI
+        `.sf2` served with CORS, such as one on jsDelivr, pinned to a
+        version). Relative URLs are taken against this page. */
+    const DEFAULT_SOUNDFONT_URLS = ["assets/soundfont.sf2"];
+    /** The cache the fetched default SoundFont is kept in, and its key. */
+    const SOUNDFONT_CACHE = "easywolf-soundfont-v1";
+    const SOUNDFONT_CACHE_KEY = "default_soundfont";
+    /** The font fetched for games with no font of their own: Noto Sans JP
+        Regular, a Latin and Japanese OpenType font, pinned to a commit of
+        the Noto CJK repository; empty for none. */
+    const fontUrl = params.get("font")
+      ?? "https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/SubsetOTF/JP/NotoSansJP-Regular.otf";
+    /** Touches nearer the D-pad's center than this share of its width
+        press no direction. */
+    const DPAD_DEAD_ZONE = 0.12;
+
+    const show = (text) => { status.textContent = text; };
+
+    const toast = document.getElementById("toast");
+    const dropzone = document.getElementById("dropzone");
+    const faviconLink = document.querySelector("link[rel='icon']");
+    const defaultFavicon = faviconLink.href;
+
+    /** The game running now; the touch pad and the input box buttons drive
+        whichever it is, so they are wired once however many games come. */
+    let current = null;
+    /** A game is being loaded or started: further drops wait. */
+    let busy = false;
+
+    /** Shows `text` in the top bar; nothing hides it. */
+    const notify = (text, error = false) => {
+      toast.textContent = text;
+      toast.toggleAttribute("data-error", error);
+      toast.hidden = text === "";
+    };
+
+    /** An archive to stream by byte ranges (`?stream=game.zip`) rather than
+        a folder of files; the server must answer `Range` requests. Without
+        `?stream=`, a repacked page names its archive in
+        `<meta name="easywolf-autoboot" content="game.zip">`, so it boots on a
+        static host with no query string; an absent or empty tag changes
+        nothing. */
+    const autobootPath = document.querySelector('meta[name="easywolf-autoboot"]')?.content.trim() ?? "";
+    const streamUrl = params.has("stream")
+      ? new URL(params.get("stream"), location.href).href
+      : autobootPath !== ""
+        ? new URL(autobootPath, location.href).href
+        : null;
+
+    /** A Data-relative path as a URL under `game/Data/`. */
+    const dataUrl = (path) =>
+      new URL("Data/" + path.split("/").map(encodeURIComponent).join("/"), gameUrl);
+
+    /** The manifest's file list, or none when there is no manifest. */
+    async function listFiles() {
+      const response = await fetch(new URL("manifest.json", gameUrl), { cache: "no-store" });
+      if (!response.ok) return [];
+      const files = await response.json();
+      if (!Array.isArray(files)) throw new Error("manifest.json is not a list of paths");
+      return files;
+    }
+
+    /** Fetches every file into `game`, a few at a time. */
+    async function fetchFiles(game, files) {
+      let next = 0;
+      let done = 0;
+      const worker = async () => {
+        while (next < files.length) {
+          const path = files[next++];
+          const response = await fetch(dataUrl(path), { cache: "no-store" });
+          if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
+          game.add_file(path, new Uint8Array(await response.arrayBuffer()));
+          show(`Loading game data… ${++done} / ${files.length}`);
+        }
+      };
+      await Promise.all(Array.from({ length: PARALLEL_FETCHES }, worker));
+    }
+
+    /** The size in bytes of the archive at `url`, from a `HEAD` request.
+        With no answer (offline, or the server fails) the size an earlier
+        visit stored is used, so that a game played before starts from the
+        browser's cache with no request at all; `stream_game` stores it. */
+    async function archiveSize(url) {
+      try {
+        const response = await fetch(url, { method: "HEAD", cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const size = Number(response.headers.get("content-length"));
+        if (!Number.isSafeInteger(size) || size <= 0) throw new Error("no Content-Length");
+        return size;
+      } catch (error) {
+        const stored = stored_archive_size(url);
+        if (stored == null) throw error;
+        console.info(`EasyWolf: ${url} not asked for its size (${error.message ?? error}); using the stored ${stored} bytes`);
+        return stored;
+      }
+    }
+
+    /** Frames between looks at how far the streamed archive is stored. */
+    const PROGRESS_EVERY_FRAMES = 30;
+    /** How long the bar stays solid green once the archive is stored, and
+        how long it then takes to fade out (the CSS transition's length). */
+    const PROGRESS_DONE_MS = 2000;
+    const PROGRESS_FADE_MS = 800;
+
+    const streamBox = document.getElementById("stream-container");
+    const streamFill = document.getElementById("stream-fill");
+    const streamButton = document.getElementById("stream-download-btn");
+    const DOWNLOAD_LABEL = streamButton.textContent;
+
+    const hideStreamBar = () => {
+      streamBox.hidden = true;
+      streamBox.removeAttribute("data-fading");
+      streamBox.removeAttribute("data-complete");
+      streamFill.style.width = "0%";
+      streamButton.disabled = false;
+      streamButton.textContent = DOWNLOAD_LABEL;
+    };
+
+    /** Draws how far `runner`'s streamed archive is stored on the bottom
+        bar and the download button, every `PROGRESS_EVERY_FRAMES` frames,
+        until it is all stored (the bar then goes green, the button says so,
+        both fade out and the loop ends: nothing is updated after that) or
+        another game takes over. The button has the rest of the archive
+        downloaded as fast as the link allows. */
+    function trackStreamProgress(runner) {
+      if (runner.stream_progress() < 0) return;
+      hideStreamBar();
+      streamBox.hidden = false;
+      streamButton.onclick = () => {
+        if (runner !== current) return;
+        runner.download_all();
+        streamButton.disabled = true;
+        streamButton.textContent = `Downloading ${Math.max(0, runner.stream_progress())}%...`;
+      };
+      let frame = 0;
+      const step = () => {
+        if (runner !== current) {
+          hideStreamBar();
+          return;
+        }
+        if (frame++ % PROGRESS_EVERY_FRAMES === 0) {
+          const percent = runner.stream_progress();
+          streamFill.style.width = `${Math.max(0, percent)}%`;
+          if (streamButton.disabled) {
+            streamButton.textContent = `Downloading ${Math.max(0, percent)}%...`;
+          }
+          if (runner.stream_complete()) {
+            streamFill.style.width = "100%";
+            streamBox.setAttribute("data-complete", "");
+            streamButton.disabled = true;
+            streamButton.textContent = "\u2713 Cached (Offline Ready)";
+            setTimeout(() => {
+              if (runner !== current) return;
+              streamBox.setAttribute("data-fading", "");
+              setTimeout(() => { if (runner === current) hideStreamBar(); }, PROGRESS_FADE_MS);
+            }, PROGRESS_DONE_MS);
+            return;
+          }
+        }
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+
+    /** Whether `bytes` is a SoundFont (a RIFF file of form `sfbk`): a host
+        that answers a missing file with its home page gives 200 and HTML. */
+    function isSoundFont(bytes) {
+      const tag = (at) => String.fromCharCode(...bytes.subarray(at, at + 4));
+      return bytes.length > 12 && tag(0) === "RIFF" && tag(8) === "sfbk";
+    }
+
+    /** The bytes at `url`, or null (logged) when it is not a SoundFont. */
+    async function fetchSoundFont(url, options) {
+      try {
+        const response = await fetch(url, options);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (!isSoundFont(bytes)) throw new Error("not a SoundFont");
+        return bytes;
+      } catch (error) {
+        console.info(`EasyWolf: no SoundFont at ${url} (${error.message ?? error})`);
+        return null;
+      }
+    }
+
+    /** The default SoundFont this browser kept, or null. */
+    async function cachedSoundFont() {
+      try {
+        const cache = await caches.open(SOUNDFONT_CACHE);
+        const hit = await cache.match(new URL(SOUNDFONT_CACHE_KEY, location.origin));
+        const bytes = hit ? new Uint8Array(await hit.arrayBuffer()) : null;
+        return bytes && isSoundFont(bytes) ? bytes : null;
+      } catch {
+        return null; // no CacheStorage (an insecure page, a private window)
+      }
+    }
+
+    /** Keeps `bytes` as the default SoundFont for the games to come. */
+    async function cacheSoundFont(bytes) {
+      try {
+        const cache = await caches.open(SOUNDFONT_CACHE);
+        await cache.put(
+          new URL(SOUNDFONT_CACHE_KEY, location.origin),
+          new Response(bytes, { headers: { "content-type": "audio/x-soundfont" } }),
+        );
+      } catch (error) {
+        console.info(`EasyWolf: the SoundFont is not kept (${error.message ?? error})`);
+      }
+    }
+
+    /** The default SoundFont: the one kept, else the first of
+        DEFAULT_SOUNDFONT_URLS that answers (and is then kept). */
+    async function defaultSoundFont() {
+      const kept = await cachedSoundFont();
+      if (kept) {
+        console.info("EasyWolf: default SoundFont from the browser cache");
+        return kept;
+      }
+      for (const mirror of DEFAULT_SOUNDFONT_URLS) {
+        const bytes = await fetchSoundFont(new URL(mirror, location.href));
+        if (!bytes) continue;
+        console.info(`EasyWolf: default SoundFont ${mirror} fetched`);
+        await cacheSoundFont(bytes);
+        return bytes;
+      }
+      return null;
+    }
+
+    /** Hands the SoundFont for MIDI music to `runner` in the background;
+        music that waits for it starts once it is set. `bundled` is the one
+        the dropped game brought, if any: the first choice, else the page's
+        `soundfontUrl` (nothing at all for `?soundfont=`), else the default
+        one. With none to be had the music is skipped. */
+    async function loadSoundFont(runner, bundled = null) {
+      let bytes = bundled;
+      if (bytes) {
+        console.info("EasyWolf: SoundFont from the game's own files");
+      } else if (soundfontUrl === "") {
+        runner.no_soundfont();
+        return;
+      } else {
+        const url = new URL(soundfontUrl, location.href);
+        bytes = await fetchSoundFont(url, { cache: "no-store" });
+        if (bytes) console.info(`EasyWolf: SoundFont ${url} loaded`);
+        else bytes = await defaultSoundFont();
+      }
+      if (runner !== current) return; // another game took over meanwhile
+      if (bytes) runner.set_soundfont(bytes);
+      else runner.no_soundfont();
+    }
+
+    /** Fetches the primary font in the background unless the game's files
+        gave one; text is in the built-in bitmap font until it arrives. */
+    async function loadFont(runner) {
+      if (fontUrl === "" || runner.has_font(0)) return;
+      const url = new URL(fontUrl, location.href);
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (runner !== current) return; // another game took over meanwhile
+        runner.set_font(0, bytes);
+        console.info(`EasyWolf: font ${url} loaded`);
+      } catch (error) {
+        console.info(`EasyWolf: no font at ${url} (${error.message ?? error}); using the bitmap font`);
+      }
+    }
+
+    /** Drives the running game's keys from the touch gamepad. Listeners are
+        not passive, so the touches neither scroll nor zoom the page. Returns
+        the function that lets go of every button, for a new game. */
+    function attachTouchPad() {
+      const active = { passive: false };
+      addEventListener("touchstart", () => { document.documentElement.dataset.touch = ""; },
+                       { once: true, passive: true });
+
+      const dpad = document.querySelector("[data-dpad]");
+      const root = document.documentElement;
+      /** The directions held now: one for a cardinal, two for a diagonal. */
+      let held = [];
+      const hold = (directions) => {
+        const same = directions.length === held.length
+          && directions.every((name) => held.includes(name));
+        if (same) return;
+        for (const name of held) if (!directions.includes(name)) current?.touch(name, false);
+        for (const name of directions) if (!held.includes(name)) current?.touch(name, true);
+        held = directions;
+        dpad.dataset.dir = directions.join(" ");
+      };
+      /** The eight sectors of 45 degrees, clockwise from the right (the y axis points down). */
+      const EIGHT_WAY = [
+        ["right"], ["down", "right"], ["down"], ["down", "left"],
+        ["left"], ["up", "left"], ["up"], ["up", "right"],
+      ];
+      /** The directions a touch points at: the larger axis from the center for the cross, the
+          sector of its angle for the octagon and the joystick. */
+      const directions = (touch, box) => {
+        const dx = touch.clientX - (box.left + box.width / 2);
+        const dy = touch.clientY - (box.top + box.height / 2);
+        if (Math.hypot(dx, dy) < box.width * DPAD_DEAD_ZONE) return [];
+        const style = root.dataset.dpadStyle;
+        if (style === "octagon_8way" || style === "joystick") {
+          const sector = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
+          return EIGHT_WAY[(sector + 8) % 8];
+        }
+        if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? ["right"] : ["left"];
+        return dy > 0 ? ["down"] : ["up"];
+      };
+      /** Pulls the joystick's knob toward the touch, at most to the base's edge; with no touch
+          it comes back to the middle. */
+      const pull = (touch, box) => {
+        let dx = 0;
+        let dy = 0;
+        if (touch) {
+          dx = touch.clientX - (box.left + box.width / 2);
+          dy = touch.clientY - (box.top + box.height / 2);
+          const reach = box.width / 2;
+          const distance = Math.hypot(dx, dy);
+          if (distance > reach) {
+            dx *= reach / distance;
+            dy *= reach / distance;
+          }
+        }
+        dpad.style.setProperty("--knob-x", `${dx}px`);
+        dpad.style.setProperty("--knob-y", `${dy}px`);
+        dpad.toggleAttribute("data-pressed", touch !== undefined && touch !== null);
+      };
+      const trackDpad = (event) => {
+        event.preventDefault();
+        // The latest finger on the pad steers.
+        const touch = event.targetTouches[event.targetTouches.length - 1];
+        const box = dpad.getBoundingClientRect();
+        hold(touch ? directions(touch, box) : []);
+        pull(touch, box);
+      };
+      for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"]) {
+        dpad.addEventListener(type, trackDpad, active);
+      }
+
+      const buttons = document.querySelectorAll("#touch-pad [data-button]");
+      for (const button of buttons) {
+        const trackButton = (event) => {
+          event.preventDefault();
+          // Held while any finger that started on it is down.
+          const held = event.targetTouches.length > 0;
+          button.toggleAttribute("data-held", held);
+          current?.touch(button.dataset.button, held);
+        };
+        for (const type of ["touchstart", "touchend", "touchcancel"]) {
+          button.addEventListener(type, trackButton, active);
+        }
+      }
+
+      const release = () => {
+        held = [];
+        dpad.dataset.dir = "";
+        pull(null, dpad.getBoundingClientRect());
+        for (const button of buttons) button.removeAttribute("data-held");
+      };
+      // A control that changes or goes away takes its fingers with it: the game lets go of the
+      // keys, and the page forgets the directions it was holding.
+      new MutationObserver(release).observe(root, {
+        attributes: true,
+        attributeFilter: [
+          "data-dpad-style",
+          "data-pad-layout",
+          "data-pad-buttons",
+          "data-pad-arrangement",
+        ],
+      });
+      // The game lets go of every key when the page loses focus.
+      addEventListener("blur", release);
+      return release;
+    }
+
+    /** Wires the input box's Cancel and OK buttons. */
+    function attachImeActions() {
+      for (const button of document.querySelectorAll("#ime-actions [data-ime-action]")) {
+        // Not on mousedown / pointerdown: the button must not take the focus
+        // (and so close the keyboard) before the click lands.
+        button.addEventListener("mousedown", (event) => event.preventDefault());
+        button.addEventListener("click", () => current?.text_entry_action(button.dataset.imeAction));
+      }
+    }
+
+    // ---- Dropped games -------------------------------------------------
+
+    /** Lets the page paint (a progress message) before heavy work. */
+    const paint = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+
+    /** A `.zip`, `.7z` or `.rar` archive: the game reads the format from the bytes. */
+    const isZip = (file) => /\.(zip|7z|rar)$/i.test(file.name);
+
+    /** Every file below the directory `entry` as `{ path, entry }`, `path`
+        starting with the directory's own name. The files are opened only
+        when they are read ([`fileOf`]): a folder holds thousands and the
+        game needs few. `readEntries` returns its entries in batches until it
+        gives none. */
+    async function walk(entry, found) {
+      if (entry.isFile) {
+        found.push({ path: entry.fullPath.replace(/^\//, ""), entry });
+        return;
+      }
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((done, fail) => reader.readEntries(done, fail));
+        if (batch.length === 0) return;
+        for (const child of batch) await walk(child, found);
+      }
+    }
+
+    /** What a drop holds, taken synchronously (the browser empties the
+        `DataTransfer` once the event is over): the handles to read later. */
+    function dropHandles(transfer) {
+      const handles = [...(transfer.items ?? [])]
+        .filter((item) => item.kind === "file")
+        .map((item) => ({ entry: item.webkitGetAsEntry?.() ?? null, file: item.getAsFile() }));
+      if (handles.length > 0) return handles;
+      return [...(transfer.files ?? [])].map((file) => ({ entry: null, file }));
+    }
+
+    /** The `File` of a listed `{ path, file }` or `{ path, entry }`. */
+    const fileOf = ({ file, entry }) =>
+      file ?? new Promise((done, fail) => entry.file(done, fail));
+
+    /** `{ zip }` for one `.zip` file, else `{ files }` of `{ path, file }`:
+        the folders dropped read recursively, loose files by their names. */
+    async function resolveHandles(handles) {
+      const only = handles.length === 1 ? handles[0] : null;
+      if (only?.file && !only.entry?.isDirectory && isZip(only.file)) return { zip: only.file };
+      const files = [];
+      for (const { entry, file } of handles) {
+        if (entry?.isDirectory) await walk(entry, files);
+        else if (file) files.push({ path: file.name, file });
+      }
+      return { files };
+    }
+
+    /** `{ zip }` or `{ files }` from a picker's `FileList`. */
+    function resolvePicked(list) {
+      const picked = [...list];
+      if (picked.length === 1 && isZip(picked[0]) && !picked[0].webkitRelativePath) {
+        return { zip: picked[0] };
+      }
+      return {
+        files: picked.map((file) => ({ path: file.webkitRelativePath || file.name, file })),
+      };
+    }
+
+    const NO_GAME =
+      "No WOLF RPG game (BasicData/Game.dat or Data.wolf) was found in what was dropped";
+
+    /** A game the player does not play, with the reason to show as it is. */
+    class Refusal extends Error {}
+
+    /** Asks for the game passphrase of a game its creator locked; null when
+        none is given. The game passphrase stays on this page. */
+    function askGamePassphrase(reason) {
+      return prompt(`${reason}\n\nGame passphrase (hexadecimal):`)?.trim() || null;
+    }
+
+    /** Lets the player give the game passphrase `game` needs, as often as it takes, and
+        throws a Refusal when it still cannot be played. */
+    function settleRefusal(game) {
+      let reason = game.refusal();
+      while (reason && game.needs_key()) {
+        const key = askGamePassphrase(reason);
+        if (key === null) break;
+        try {
+          game.set_game_passphrase(key);
+        } catch (error) {
+          reason = String(error.message ?? error);
+          continue;
+        }
+        reason = game.refusal();
+      }
+      if (reason) throw new Refusal(reason);
+    }
+
+    /** Where the player's `keys.toml` text is kept, in this browser only. */
+    const KEYS_STORAGE_KEY = "easywolf-archive-keys";
+
+    /** The `keys.toml` text in force: restored from the browser's storage at
+        start, replaced by an import, empty for none. Never logged or sent. */
+    let archiveKeysText = "";
+
+    /** The text kept by an earlier visit; empty when none, or when storage
+        is unavailable (a private window, blocked site data). */
+    function loadArchiveKeys() {
+      try {
+        return localStorage.getItem(KEYS_STORAGE_KEY) ?? "";
+      } catch {
+        return "";
+      }
+    }
+
+    /** Keeps `text` for the next visit; an empty text forgets it. */
+    function storeArchiveKeys(text) {
+      try {
+        if (text) localStorage.setItem(KEYS_STORAGE_KEY, text);
+        else localStorage.removeItem(KEYS_STORAGE_KEY);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    /** Gives `game` the keys in force, before it is filled. A text the engine
+        no longer accepts is reported without it, and the game goes on. */
+    function applyArchiveKeys(game) {
+      if (!archiveKeysText) return;
+      try {
+        game.set_archive_keys(archiveKeysText);
+      } catch (error) {
+        console.warn("EasyWolf: the stored archive keys were not applied");
+        notify(`The stored archive keys were not applied: ${error.message ?? error}`, true);
+      }
+    }
+
+    const keysText = document.getElementById("keys-text");
+    const keysStatus = document.getElementById("keys-status");
+
+    /** Says what happened to the keys, in the Settings control. */
+    function reportKeys(text, error = false) {
+      keysStatus.textContent = text;
+      keysStatus.toggleAttribute("data-error", error);
+      keysStatus.hidden = text === "";
+    }
+
+    /** A `keys.toml` file (the format is the engine's, so the name is all
+        that is looked at). */
+    const isKeysFile = (file) => /\.toml$/i.test(file.name);
+
+    /** Checks `text` with the engine, keeps it in the browser and uses it for
+        the games opened from now on; an empty text forgets the keys. The text
+        never leaves the page. */
+    function importArchiveKeys(text) {
+      const trimmed = text.trim();
+      if (trimmed) {
+        // A game that is dropped at once, only to be asked whether it likes the text.
+        const probe = new WebGame();
+        try {
+          probe.set_archive_keys(trimmed);
+        } catch (error) {
+          reportKeys(`Archive keys not imported: ${error.message ?? error}`, true);
+          notify(`Archive keys not imported: ${error.message ?? error}`, true);
+          return false;
+        } finally {
+          probe.free();
+        }
+      }
+      archiveKeysText = trimmed;
+      const kept = storeArchiveKeys(trimmed);
+      const message = !trimmed
+        ? "Archive keys cleared."
+        : kept
+          ? "Archive keys imported and kept in this browser. They apply to the next game you open."
+          : "Archive keys imported for this visit only: the browser did not keep them.";
+      reportKeys(message);
+      notify(message);
+      return true;
+    }
+
+    /** Reads the dropped `keys.toml` here, in the browser, and imports it. */
+    async function importKeysFile(file) {
+      try {
+        const text = await file.text();
+        if (importArchiveKeys(text)) keysText.value = "";
+      } catch (error) {
+        console.error(error);
+        notify(`Could not read the archive keys file: ${error.message ?? error}`, true);
+      }
+    }
+
+    /** Wires the Settings control: paste and import, or clear. */
+    function attachKeysSettings() {
+      document.getElementById("keys-import").addEventListener("click", () => {
+        if (!keysText.value.trim()) {
+          reportKeys("Paste the text of a keys.toml first.", true);
+          return;
+        }
+        if (importArchiveKeys(keysText.value)) keysText.value = "";
+      });
+      document.getElementById("keys-clear").addEventListener("click", () => {
+        keysText.value = "";
+        importArchiveKeys("");
+      });
+      reportKeys(archiveKeysText ? "Archive keys from an earlier visit are in use." : "");
+    }
+
+    /** The text for a game that could not be started. */
+    function failureText(error) {
+      const text = String(error.message ?? error);
+      const refused = error instanceof Refusal || text.startsWith("This game uses WOLF RPG Editor Pro protection");
+      return refused ? text : `Could not load the game: ${text}`;
+    }
+
+    const SOUNDFONT_NAME = /\.sf2$/i;
+
+    /** The bytes of `blob` from `start` to `end`. */
+    async function sliceBytes(blob, start, end) {
+      return new Uint8Array(await blob.slice(start, end).arrayBuffer());
+    }
+
+    /** An entry name of a ZIP archive: UTF-8 when `flags` say so or it is
+        valid UTF-8, else Shift-JIS, which Japanese Windows archivers write. */
+    function zipEntryName(raw, flags) {
+      if ((flags & 0x800) !== 0) return new TextDecoder().decode(raw);
+      try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(raw);
+      } catch {
+        return new TextDecoder("shift-jis").decode(raw);
+      }
+    }
+
+    /** The files of the ZIP archive `blob`, from its end record and central
+        directory: nothing else of it is read. */
+    async function zipDirectory(blob) {
+      const damaged = () => new Error("the ZIP archive is damaged or incomplete");
+      // The end record sits at the tail, after a comment of up to 64 KiB.
+      const tail = await sliceBytes(blob, blob.size - Math.min(blob.size, 65558), blob.size);
+      const tailView = new DataView(tail.buffer);
+      let end = tail.length - 22;
+      while (end >= 0 && tailView.getUint32(end, true) !== 0x06054b50) end--;
+      if (end < 0) throw new Error("this is not a ZIP archive");
+      const count = tailView.getUint16(end + 10, true);
+      const length = tailView.getUint32(end + 12, true);
+      const offset = tailView.getUint32(end + 16, true);
+      if (count === 0xffff || offset === 0xffffffff) {
+        throw new Error("ZIP64 archives are not supported");
+      }
+      if (offset + length > blob.size) throw damaged();
+      const directory = await sliceBytes(blob, offset, offset + length);
+      const view = new DataView(directory.buffer);
+      const entries = [];
+      let at = 0;
+      for (let n = 0; n < count; n++) {
+        if (at + 46 > directory.length || view.getUint32(at, true) !== 0x02014b50) throw damaged();
+        const [nameLength, extraLength, commentLength] =
+          [28, 30, 32].map((field) => view.getUint16(at + field, true));
+        if (at + 46 + nameLength > directory.length) throw damaged();
+        const flags = view.getUint16(at + 8, true);
+        const name = zipEntryName(directory.subarray(at + 46, at + 46 + nameLength), flags);
+        if (!/[\\/]$/.test(name)) {
+          entries.push({
+            name,
+            flags,
+            method: view.getUint16(at + 10, true),
+            packed: view.getUint32(at + 20, true),
+            size: view.getUint32(at + 24, true),
+            local: view.getUint32(at + 42, true),
+          });
+        }
+        at += 46 + nameLength + extraLength + commentLength;
+      }
+      return entries;
+    }
+
+    /** `packed`, the data of a ZIP entry deflated without a header, inflated
+        into an array of the `size` it declares. */
+    async function inflateRaw(packed, size) {
+      const content = new Uint8Array(size);
+      const reader = packed.stream()
+        .pipeThrough(new DecompressionStream("deflate-raw"))
+        .getReader();
+      let length = 0;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (length + value.length > size) {
+          await reader.cancel();
+          throw new Error("size differs from the directory's");
+        }
+        content.set(value, length);
+        length += value.length;
+      }
+      if (length !== size) throw new Error("size differs from the directory's");
+      return content;
+    }
+
+    /** The content of `entry` of the ZIP archive `blob`, read; only the
+        entry's own bytes are read. */
+    async function zipContent(blob, entry) {
+      const fail = (why) => new Error(`${entry.name}: ${why}`);
+      if ((entry.flags & 1) !== 0) throw fail("encrypted entries are not supported");
+      if (entry.method !== 0 && entry.method !== 8) throw fail("unsupported compression method");
+      const header = await sliceBytes(blob, entry.local, entry.local + 30);
+      const view = new DataView(header.buffer);
+      if (header.length < 30 || view.getUint32(0, true) !== 0x04034b50) {
+        throw fail("bad local header");
+      }
+      const start = entry.local + 30 + view.getUint16(26, true) + view.getUint16(28, true);
+      if (start + entry.packed > blob.size) throw fail("cut short");
+      if (entry.method === 0) {
+        if (entry.packed !== entry.size) throw fail("size differs from the directory's");
+        return sliceBytes(blob, start, start + entry.packed);
+      }
+      try {
+        return await inflateRaw(blob.slice(start, start + entry.packed), entry.size);
+      } catch (error) {
+        throw fail(`does not inflate (${error.message ?? error})`);
+      }
+    }
+
+    /** The first `.sf2` among `entries` of the ZIP archive `blob`, read; null
+        when there is none, or it cannot be read (encrypted, or packed by a
+        method other than store and deflate). */
+    async function zipSoundFont(blob, entries) {
+      for (const entry of entries.filter(({ name }) => SOUNDFONT_NAME.test(name))) {
+        try {
+          const bytes = await zipContent(blob, entry);
+          if (isSoundFont(bytes)) return bytes;
+        } catch (error) {
+          console.info(`EasyWolf: cannot read ${error.message ?? error}`);
+        }
+      }
+      return null;
+    }
+
+    /** The first `.sf2` among the files of a dropped folder, read; else null. */
+    async function folderSoundFont(files) {
+      const found = files.find(({ path }) => SOUNDFONT_NAME.test(path));
+      if (!found) return null;
+      const bytes = new Uint8Array(await (await fileOf(found)).arrayBuffer());
+      return isSoundFont(bytes) ? bytes : null;
+    }
+
+    /** Runs `task` on each of `items`, at most `count` at a time. After a
+        failure no further item is started, and it is thrown once those
+        running are done. */
+    async function inParallel(items, count, task) {
+      let next = 0;
+      let failure = null;
+      const worker = async () => {
+        while (!failure && next < items.length) {
+          try {
+            await task(items[next++]);
+          } catch (error) {
+            failure ??= { error };
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: count }, worker));
+      if (failure) throw failure.error;
+    }
+
+    /** The indices into `paths` of the files of a dropped game to read; only
+        what the game uses is, as a folder or archive may hold much besides. */
+    function wantedFiles(paths) {
+      const refused = WebGame.drop_refusal(paths);
+      if (refused) throw new Refusal(refused);
+      const wanted = Array.from(WebGame.needed_entries(paths));
+      if (wanted.length === 0) throw new Error(NO_GAME);
+      return wanted;
+    }
+
+    /** Entries of a ZIP archive inflated at once, and the size above which
+        one is inflated on its own. */
+    const PARALLEL_ENTRIES = 4;
+    const LARGE_ENTRY = 16 * 1024 * 1024;
+
+    /** [`fill`] from the ZIP archive `blob`, which is never read whole: the
+        files the game uses are read from it one by one. */
+    async function fillFromZip(game, blob) {
+      const directory = await zipDirectory(blob);
+      const entries = wantedFiles(directory.map(({ name }) => name))
+        .map((index) => directory[index]);
+      const payloads = new Array(entries.length);
+      let done = 0;
+      const readEntry = async (at) => {
+        payloads[at] = await zipContent(blob, entries[at]);
+        notify(`Reading archive… ${++done} / ${entries.length} files`);
+      };
+      const all = Array.from(entries.keys());
+      const small = all.filter((at) => entries[at].size <= LARGE_ENTRY);
+      const large = all.filter((at) => entries[at].size > LARGE_ENTRY);
+      await inParallel(small, PARALLEL_ENTRIES, readEntry);
+      await inParallel(large, 1, readEntry);
+      notify("Opening archive…");
+      await paint();
+      const count = game.load_entries(entries.map(({ name }) => name), payloads);
+      return { count, soundFont: await zipSoundFont(blob, directory) };
+    }
+
+    /** Fills `game` from `source`: the number of files its Data folder
+        holds, and the SoundFont the game brought (anywhere in its archive or
+        folder), if any. */
+    async function fill(game, source) {
+      if (source.zip) {
+        notify(`Reading ${source.zip.name}…`);
+        const head = String.fromCharCode(...await sliceBytes(source.zip, 0, 4));
+        if (head === "PK\x03\x04" || head === "PK\x05\x06") {
+          return fillFromZip(game, source.zip);
+        }
+        // A `.7z` or `.rar` is handed over whole; it stays outside the module's memory.
+        const bytes = new Uint8Array(await source.zip.arrayBuffer());
+        notify("Opening archive…");
+        await paint();
+        return { count: game.load_zip(bytes), soundFont: null };
+      }
+      const files = wantedFiles(source.files.map(({ path }) => path))
+        .map((index) => source.files[index]);
+      const paths = files.map(({ path }) => path);
+      const payloads = new Array(files.length);
+      let done = 0;
+      await inParallel(Array.from(files.keys()), PARALLEL_FETCHES, async (at) => {
+        payloads[at] = new Uint8Array(await (await fileOf(files[at])).arrayBuffer());
+        notify(`Reading folder… ${++done} / ${files.length} files`);
+      });
+      notify("Opening folder…");
+      await paint();
+      const count = game.load_entries(paths, payloads);
+      return { count, soundFont: await folderSoundFont(source.files) };
+    }
+
+    /** The page's own description, kept for a page that shows no game. */
+    const defaultDescription = document.querySelector("meta[name='description']").content;
+    const defaultSchema = document.getElementById("easywolf-game-schema").textContent;
+    /** The creator's title and description of a repacked page, which the
+        game's own title does not replace; empty for none. */
+    const packedTitle = document.querySelector("meta[name='easywolf-title']")?.content.trim() ?? "";
+    const packedDescription =
+      document.querySelector("meta[name='easywolf-description']")?.content.trim() ?? "";
+    /** The page's JSON-LD author, kept when the data is rebuilt for a game. */
+    const packedAuthor = (() => {
+      try {
+        return JSON.parse(defaultSchema).author;
+      } catch {
+        return undefined;
+      }
+    })();
+    /** The icon of the game shown, to show again when the title changes. */
+    let identityIcon = null;
+
+    /** Sets the `content` of the `<meta>` tag `selector` names. */
+    function setMeta(selector, content) {
+      const tag = document.querySelector(`meta[${selector}]`);
+      if (tag) tag.content = content;
+    }
+
+    /** The browser tab and the page's metadata show the game: its title and
+        its icon (a PNG, else an `.ico` stream), the page's own when it has
+        none. The tags are the ones link previews and search results read
+        from a page that runs scripts; build.sh writes them into the page it
+        deploys for the crawlers that do not. */
+    function showIdentity(title, icon) {
+      const name = packedTitle || title?.trim() || null;
+      identityIcon = icon ?? null;
+      document.title = name || "EasyWolf";
+      const description =
+        packedDescription || (name ? `Play ${name} online in your browser via EasyWolf` : null);
+      setMeta("name='description'", description ?? defaultDescription);
+      setMeta("property='og:title'", name ?? "EasyWolf");
+      setMeta("property='og:description'", description ?? "Play WOLF RPG Editor games in browser with EasyWolf.");
+      setMeta("name='twitter:title'", name ?? "EasyWolf");
+      setMeta("name='twitter:description'", description ?? "Play WOLF RPG Editor games in browser with EasyWolf.");
+      if (faviconLink.dataset.blob) URL.revokeObjectURL(faviconLink.dataset.blob);
+      delete faviconLink.dataset.blob;
+      let image = "icon-192.png";
+      if (!icon) {
+        faviconLink.removeAttribute("type");
+        faviconLink.href = defaultFavicon;
+      } else {
+        const isPng = icon[0] === 0x89 && icon[1] === 0x50 && icon[2] === 0x4e && icon[3] === 0x47;
+        const type = isPng ? "image/png" : "image/x-icon";
+        const url = URL.createObjectURL(new Blob([icon], { type }));
+        faviconLink.dataset.blob = url;
+        faviconLink.type = type;
+        faviconLink.href = url;
+        image = url;
+      }
+      setMeta("property='og:image'", image);
+      setMeta("name='twitter:image'", image);
+      const schema = document.getElementById("easywolf-game-schema");
+      if (!name) {
+        schema.textContent = defaultSchema;
+        return;
+      }
+      const data = {
+        "@context": "https://schema.org",
+        "@type": "VideoGame",
+        name,
+        description,
+        gamePlatform: "Web Browser",
+        applicationCategory: "Game",
+        operatingSystem: "Any",
+        ...(packedAuthor ? { author: packedAuthor } : {}),
+        ...(icon ? { image } : {}),
+      };
+      // A title is page data: its `<` is escaped so that it cannot close the tag.
+      schema.textContent = JSON.stringify(data).replaceAll("<", "\\u003c");
+    }
+
+    /** Starts `game` on the canvas as the running game. */
+    function boot(game) {
+      if (params.get("unit") === "whole") game.use_whole_tile_step();
+      const runner = game.start("wolf-canvas");
+      // `start` put the game's title in the tab, bare; the page's tags show
+      // it, also for a game the page fetched, which `title()` does not know.
+      showIdentity(document.title, identityIcon);
+      current = runner;
+      releaseTouchPad();
+      status.hidden = true;
+      dropzone.hidden = true;
+      loadFont(runner);
+      // The splash goes once the game has drawn: a frame after `start`.
+      requestAnimationFrame(() => requestAnimationFrame(() => window.easywolfSplash.hide()));
+      return runner;
+    }
+
+    /** Loads the game `source` holds and runs it, ending the game running
+        now only once the new one has loaded: a drop that is no game leaves
+        the running one alone. */
+    async function play(source) {
+      if (busy) return;
+      busy = true;
+      try {
+        const game = new WebGame();
+        applyArchiveKeys(game);
+        const { count, soundFont } = await fill(game, source);
+        settleRefusal(game);
+        if (!game.has_game() && game.title() == null) {
+          throw new Error(NO_GAME);
+        }
+        notify(`Opening archive… ${count} files loaded`);
+        await paint();
+        showIdentity(game.title(), game.icon());
+        if (current) {
+          current.stop();
+          current.free();
+          current = null;
+        }
+        const runner = boot(game);
+        loadSoundFont(runner, soundFont);
+        notify("");
+      } catch (error) {
+        console.error(error);
+        notify(failureText(error), true);
+        if (!current) dropzone.hidden = false;
+        window.easywolfSplash.hide();
+      } finally {
+        busy = false;
+      }
+    }
+
+    /* The game ended itself (command 175): release it, blank the canvas and
+       offer the drop zone again, as for a page with no game. The canvas is
+       "wolf-canvas" and holds a 2d context, so that is cleared. */
+    addEventListener("wolf-exit", () => {
+      if (current) {
+        current.stop();
+        current.free();
+        current = null;
+      }
+      const canvas = document.getElementById("wolf-canvas");
+      const context = canvas?.getContext("2d");
+      if (context) {
+        context.fillStyle = "#000";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      showIdentity(null, null);
+      document.title = "EasyWolf";
+      dropzone.hidden = false;
+      status.hidden = true;
+    });
+
+    /** Whether a drag carries files (not text or a link). */
+    const dragsFiles = (event) => event.dataTransfer?.types?.includes("Files") ?? false;
+
+    /** Lets the page take drops anywhere: the dropzone when no game runs,
+        the canvas with a hint when one does. */
+    function attachDrop() {
+      // `dragenter` / `dragleave` fire for each child entered or left.
+      let depth = 0;
+      const highlight = (on) => {
+        dropzone.toggleAttribute("data-active", on);
+        document.documentElement.toggleAttribute("data-dragging", on && current !== null);
+        if (current !== null) notify(on ? "Drop new game to switch" : "");
+      };
+      addEventListener("dragenter", (event) => {
+        if (!dragsFiles(event)) return;
+        event.preventDefault();
+        depth++;
+        highlight(true);
+      });
+      addEventListener("dragover", (event) => {
+        if (!dragsFiles(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = busy ? "none" : "copy";
+      });
+      addEventListener("dragleave", () => {
+        depth = Math.max(0, depth - 1);
+        if (depth === 0) highlight(false);
+      });
+      addEventListener("drop", (event) => {
+        if (!dragsFiles(event)) return;
+        event.preventDefault();
+        depth = 0;
+        highlight(false);
+        notify("");
+        const handles = dropHandles(event.dataTransfer);
+        if (handles.length === 0) return;
+        // A lone `keys.toml` is the player's keys, not a game.
+        const only = handles.length === 1 ? handles[0] : null;
+        if (only?.file && !only.entry?.isDirectory && isKeysFile(only.file)) {
+          importKeysFile(only.file);
+          return;
+        }
+        resolveHandles(handles).then(play, (error) => {
+          console.error(error);
+          notify(`Could not read what was dropped: ${error.message ?? error}`, true);
+        });
+      });
+
+      const pickers = {
+        zip: document.getElementById("pick-zip"),
+        folder: document.getElementById("pick-folder"),
+      };
+      for (const button of dropzone.querySelectorAll("[data-pick]")) {
+        button.addEventListener("click", () => pickers[button.dataset.pick].click());
+      }
+      for (const picker of Object.values(pickers)) {
+        picker.addEventListener("change", () => {
+          const source = resolvePicked(picker.files);
+          picker.value = "";
+          if (source.zip || source.files.length > 0) play(source);
+        });
+      }
+    }
+
+    const releaseTouchPad = attachTouchPad();
+    attachImeActions();
+
+    archiveKeysText = loadArchiveKeys();
+
+    try {
+      await init(
+        loadedVersion === null
+          ? undefined
+          : { module_or_path: `./pkg/wolf_web_bg.wasm${versionQuery}` },
+      );
+      attachDrop();
+      attachKeysSettings();
+      const explicit = params.has("game");
+      const files = streamUrl === null ? await listFiles() : [];
+      if (streamUrl !== null) {
+        busy = true;
+        show("Opening the game…");
+        const game = await stream_game(streamUrl, await archiveSize(streamUrl));
+        // The archives are opened again with the keys, if the game was locked.
+        applyArchiveKeys(game);
+        settleRefusal(game);
+        showIdentity(game.title(), game.icon());
+        // Asked before `boot`, which takes the game. A game with no MIDI
+        // music needs no SoundFont: none is fetched.
+        const hasMidi = game.has_midi_tracks();
+        const runner = boot(game);
+        busy = false;
+        trackStreamProgress(runner);
+        if (hasMidi) loadSoundFont(runner);
+        else runner.no_soundfont();
+      } else if (files.length === 0 && !explicit) {
+        // No game was named and none is deployed: ask for one.
+        status.hidden = true;
+        dropzone.hidden = false;
+        window.easywolfSplash.hide();
+      } else {
+        const game = new WebGame();
+        applyArchiveKeys(game);
+        if (files.length === 0) {
+          console.info(`EasyWolf: no ${new URL("manifest.json", gameUrl)}; running the synthetic room`);
+        }
+        busy = true;
+        await fetchFiles(game, files);
+        const runner = boot(game);
+        busy = false;
+        if (files.length === 0) runner.no_soundfont();
+        else loadSoundFont(runner);
+      }
+    } catch (error) {
+      console.error(error);
+      busy = false;
+      status.hidden = false;
+      status.dataset.error = "";
+      show(`EasyWolf failed to start: ${error.message ?? error}`);
+      window.easywolfSplash.hide();
+    }
+
+    /** Looks for a newer build when the tab comes back to the front. With no
+        game running the page reloads into it; a running game is never
+        interrupted, only told. */
+    const UPDATE_CHECK_INTERVAL_MS = 2000;
+    let lastUpdateCheck = 0;
+    let announcedVersion = null;
+    const checkForNewBuild = async () => {
+      const now = Date.now();
+      if (loadedVersion === null || now - lastUpdateCheck < UPDATE_CHECK_INTERVAL_MS) return;
+      lastUpdateCheck = now;
+      const latestVersion = await fetchBuildVersion();
+      if (latestVersion === null || latestVersion === loadedVersion) return;
+      if ("caches" in window) {
+        for (const name of await caches.keys()) {
+          if (name.startsWith("easywolf-shell:")) await caches.delete(name);
+        }
+      }
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.getRegistration()
+          .then((registration) => registration?.update())
+          .catch(() => {});
+      }
+      if (current === null && !busy) {
+        // One reload per version, so a server that keeps serving older files
+        // cannot loop the page.
+        const key = `easywolf-reloaded:${latestVersion}`;
+        try {
+          if (sessionStorage.getItem(key) !== null) return;
+          sessionStorage.setItem(key, "1");
+        } catch {
+          return;
+        }
+        window.location.reload();
+      } else if (announcedVersion !== latestVersion) {
+        announcedVersion = latestVersion;
+        notify("New EasyWolf build available — reload the page to update.");
+      }
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") checkForNewBuild();
+    });
+    window.addEventListener("focus", checkForNewBuild);
+  </script>
+</body>
+</html>

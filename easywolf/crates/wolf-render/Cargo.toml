@@ -1,0 +1,51 @@
+[package]
+name = "wolf-render"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+publish = false
+
+[features]
+# Test helpers other crates' tests use (a font built in code).
+test-support = []
+# Byte accounting of the glyph caches and bitmap strike tables (`FontEngine::memory`), for the
+# host's memory report; off in release builds.
+mem-stats = []
+# The wgpu 31 scene renderer (`gpu::GpuRenderer`): pipelines, atlas pages in VRAM, the offscreen
+# target and its readback. Off by default, so the headless tools, the host and the web build keep
+# only the GPU-agnostic half of `gpu` (layouts, atlas packing, draw lists, WGSL sources).
+gpu = ["dep:wgpu", "dep:log"]
+
+[dependencies]
+wolf-core = { path = "../wolf-core" }
+wolf-parsers = { path = "../wolf-parsers" }
+# Google Fonts' Fontations: skrifa reads the font tables in place (no copy, no eager outlines;
+# read-fonts is its table layer, used through `skrifa::raw`) and draws glyph outlines (TrueType,
+# CFF and CFF2, with the optional TrueType hinter); zeno fills them into 8-bit coverage. Pure Rust,
+# builds for wasm32.
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
+zeno = "0.3.3"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "ico"] }
+thiserror = "2.0"
+# The Shift-JIS and Windows-1252 byte tables of the text a pre-v2.20 build draws through its ANSI
+# fallback face.
+encoding_rs = "0.8"
+# `Color` is plain old data: a pixel buffer is viewed as bytes without copying.
+bytemuck = { version = "1.25.2", features = ["derive", "extern_crate_alloc"] }
+# Shelf bin-packing of the GPU texture and glyph/mask atlas pages (Mozilla WebRender's).
+etagere = "0.3"
+wgpu = { version = "31.0.1", optional = true }
+log = { version = "0.4", optional = true }
+
+# The full-screen software passes (the UI scale's enlargement, the screen tone, the map zoom) run
+# in row strips on all cores; wasm32 has no threads and runs them in sequence.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = "1.12"
+
+[dev-dependencies]
+pretty_assertions = "1.4"
+# Parses and validates the WGSL shaders without a GPU (the version wgpu 31 builds on).
+naga = { version = "31.0.1", features = ["wgsl-in"] }
+
+[lints]
+workspace = true

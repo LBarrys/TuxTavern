@@ -1,0 +1,247 @@
+//
+// The tokens of the console look, "Matte Obsidian & Pure White" and its daylight twin, shared by the
+// launcher and the in-game settings so that opening one from the other feels like one system.
+//
+// Every window instance holds its own copy of this global: the host sets `light` on the one it
+// shows (a theme of Dark, Light, or the system's) and every token follows.
+
+// Whether the settings glide: the sliding highlight of a choice or a tab and the slide-in of a page.
+// Every window instance holds its own copy, off until the host has drawn its first frame and says
+// so (`motion` of `SettingsModal`): a modal that opens on a tab, or is read back for a test, shows
+// it in place in its first frame, and a front end that wants every switch to land in the frame it is
+// drawn in leaves it off. Each glide is a finite animation, so a modal at rest runs nothing.
+export global Motion {
+    in-out property <bool> enabled: false;
+    // How long the highlight of a choice or a tab takes to reach another one, and how long a page
+    // takes to slide in (0 while the motion is off).
+    out property <duration> glide: root.enabled ? 70ms : 0ms;
+    out property <duration> page: root.enabled ? 75ms : 0ms;
+    // How far a page waits off its place before sliding in.
+    out property <length> page-offset: root.enabled ? 14px : 0px;
+}
+
+export global Pal {
+    // The daylight palette is shown instead of the obsidian one.
+    in-out property <bool> light: false;
+
+    // The creator's accent (`[branding] accent_color`), when the host sets one: it takes the place of
+    // the primary tokens, with `on-accent` for what is drawn on it.
+    in-out property <bool> has-accent: false;
+    in-out property <color> accent: #f8fafc;
+    in-out property <color> on-accent: #08090c;
+
+    // Surfaces.
+    out property <color> bg: root.light ? #f3f4f8 : #08090c;
+    out property <color> surface: root.light ? #ffffff : #121318;
+    out property <color> surface-well: root.light ? #eef0f5 : #0d0e13;
+    out property <color> surface-raised: root.light ? #e8ecf2 : #181a20;
+    out property <color> surface-hi: root.light ? #dfe3ec : #1f222a;
+
+    // Hairlines.
+    out property <color> outline: root.light ? #dcdfe6 : #1e2029;
+    out property <color> outline-subtle: root.light ? #e6e8ee : #161821;
+    out property <color> outline-hover: root.light ? #c0c6d4 : #2e3240;
+    out property <color> focus-ring: root.has-accent ? root.accent : (root.light ? #111318 : #ffffff);
+
+    // Primary: crisp white on obsidian, or obsidian on white.
+    out property <color> primary: root.has-accent ? root.accent : (root.light ? #111318 : #f8fafc);
+    out property <color> on-primary: root.has-accent ? root.on-accent : (root.light ? #ffffff : #08090c);
+    // The fill of a pressed primary button.
+    out property <color> primary-pressed: root.has-accent ? root.accent.darker(0.2) : #cbd5e1;
+    out property <color> primary-container: root.light ? #e3e6ee : #262936;
+    out property <color> on-primary-container: root.light ? #111318 : #f8fafc;
+
+    // Semantic accents, each for one meaning only: amber for saves, rose for destruction, green for
+    // good news.
+    out property <color> amber: root.light ? #d97706 : #f59e0b;
+    out property <color> amber-tint: root.light ? #d977061f : #f59e0b1f;
+    out property <color> danger: root.light ? #e11d48 : #f43f5e;
+    out property <color> danger-tint: root.light ? #e11d4826 : #f43f5e26;
+    out property <color> danger-faint: root.light ? #e11d481a : #f43f5e1a;
+    out property <color> danger-bg: root.light ? #ffe4e9 : #3f0d1a;
+    out property <color> ok: root.light ? #059669 : #10b981;
+    out property <color> ok-bg: root.light ? #d1fae5 : #064e3b;
+    out property <color> ok-tint: root.light ? #05966926 : #10b98126;
+
+    // Text.
+    out property <color> text: root.light ? #111318 : #f8fafc;
+    out property <color> muted: root.light ? #6b7280 : #94a3b8;
+    out property <color> dim: root.light ? #9ca3af : #64748b;
+
+    // The dimmed backdrop of a sheet.
+    out property <color> scrim: root.light ? #00000066 : #000000b8;
+}
+
+// Where a widget sits, in logical pixels of the window: for a test or a front end that aims a
+// pointer at it.
+export struct Spot {
+    x: length,
+    y: length,
+}
+
+// One line of the gamepad remapping list: a game action or key, and the controller button it is
+// bound to (`bound`; `button` is then its name, else the line says "Default"). `capturing` marks the
+// line that waits for the next button press.
+export struct GamepadRow {
+    target: string,
+    button: string,
+    bound: bool,
+    toggle: bool,
+    capturing: bool,
+}
+
+// Where a slider's track runs, in logical pixels of the window, and what its ends stand for: the
+// host drags a slider by these itself, so that the scrolling page behind it can neither hold the
+// press back nor take the drag.
+export struct SliderTrack {
+    left: length,
+    right: length,
+    y: length,
+    minimum: float,
+    maximum: float,
+}
+
+// Text of the player's or a game's, as the host hands it over.
+export struct Label {
+    text: string,
+    // The text drawn by the host, when Slint's own glyphs cannot show `text`.
+    art: image,
+    has-art: bool,
+}
+
+export struct GameItem {
+    // The place of the game in the library's list; the cards shown may be fewer (a search).
+    id: int,
+    title: Label,
+    // "Folder" or "Archive".
+    source-label: string,
+    // Where the game came from, for the details line.
+    path: string,
+    // The editor generation that made the game ("WOLF RPG v3.31"), detected and never edited.
+    engine-label: string,
+    // The author's release of the game ("v1.05"), as the player set it; empty until then.
+    version-label: string,
+    // The controls the game reads ("D-Pad • Confirm • Cancel • Sub"); empty until the game has
+    // been scanned.
+    controls-label: string,
+    saves-count: int,
+    patches-count: int,
+    has-icon: bool,
+    icon: image,
+    // The color of the emblem a game without an icon used to get; kept for the host's sake.
+    accent: color,
+    // What removing it says, as a note under the question.
+    remove-note: string,
+    // An unextracted `.7z` / `.rar` archive: a card to install, not to play.
+    is-installable: bool,
+    // The player starred it: a golden star on its card, and in the favorites filter.
+    is-favorite: bool,
+    // Added by an import and not played since: a green dot on its card until it is started.
+    is-new: bool,
+}
+
+export struct PatchItem {
+    // The place of the patch in the game's list, the top one first.
+    id: int,
+    name: Label,
+    enabled: bool,
+    order: int,
+}
+
+// One thing the library options sheet offers.
+export struct OptionItem {
+    label: string,
+    detail: string,
+}
+
+// How a game's saves and patches are worded: the one place a card and a row take it from. The
+// separator between the two is a drawn dot, since Slint's own glyphs stop at printable ASCII.
+export global GameText {
+    pure public function saves(count: int) -> string {
+        return count == 1 ? "1 Save" : count + " Saves";
+    }
+    pure public function patches(count: int) -> string {
+        return count == 1 ? "1 Patch" : count + " Patches";
+    }
+}
+
+// What the host tells the components about the window.
+export global Env {
+    // Physical pixels per logical pixel, to show a `Label`'s image at its true size.
+    in-out property <float> px-scale: 1.0;
+}
+
+// What of the in-game settings exists: the host sets these from the game's pack policy (all of it
+// by default, as an unpackaged game has it). A row, a card or a page that is false is not there.
+export global Shown {
+    // Controls
+    in property <bool> dpad-style: true;
+    in property <bool> pad-layout: true;
+    in property <bool> left-handed: true;
+    in property <bool> pad-opacity: true;
+    in property <bool> pad-scale: true;
+    in property <bool> haptics: true;
+    in property <bool> key-confirm: true;
+    in property <bool> key-cancel: true;
+    in property <bool> key-sub: true;
+    in property <bool> gamepad-confirm: true;
+    // What the three key rows are called; the host sets them from the pack's action labels
+    // ("Interact Key" for confirm = "Interact").
+    in property <string> key-confirm-label: "Confirm Key";
+    in property <string> key-cancel-label: "Cancel Key";
+    in property <string> key-sub-label: "Sub Key";
+    // Touch
+    in property <bool> tap-assist: true;
+    in property <bool> tap-to-walk: true;
+    in property <bool> tap-dash: true;
+    in property <bool> tap-to-interact: true;
+    in property <bool> probe-taps: true;
+    in property <bool> margin-taps: true;
+    in property <bool> long-press: true;
+    in property <bool> swipe-step: true;
+    in property <bool> two-finger-cancel: true;
+    in property <bool> quick-bar: true;
+    // Display
+    in property <bool> extend-map: true;
+    in property <bool> scale-mode: true;
+    in property <bool> texture-filter: true;
+    in property <bool> portrait-position: true;
+    in property <bool> theme-mode: true;
+    in property <bool> ui-size: true;
+    in property <bool> vsync-mode: true;
+    in property <bool> frame-interpolation: true;
+    in property <bool> subpixel-scrolling: true;
+    in property <bool> camera-smoothing: true;
+    in property <bool> hud-mode: true;
+    in property <bool> hud-corner: true;
+    // Audio
+    in property <bool> master-volume: true;
+    in property <bool> bgm-volume: true;
+    in property <bool> se-volume: true;
+    in property <bool> ui-sounds: true;
+    in property <bool> soundfont: true;
+    // System
+    in property <bool> auto-check-updates: true;
+    in property <bool> fast-forward-latch: true;
+    in property <bool> developer-options: true;
+    in property <bool> diagnostic-panel: true;
+    in property <bool> no-clip: true;
+    in property <bool> fast-forward: true;
+    in property <bool> show-collision: true;
+    in property <bool> show-event-ids: true;
+    // The pages of a flat sheet that hold something.
+    in property <bool> controls-page: true;
+    in property <bool> touch-page: true;
+    in property <bool> display-page: true;
+    in property <bool> audio-page: true;
+    in property <bool> system-page: true;
+    // "Check for Updates" and the notice of a newer release.
+    in property <bool> update-check: true;
+    // The app's own cards: its version and repository, the credits, storage and the log export.
+    in property <bool> app-chrome: true;
+    // The engine's own credit: the EasyWolf version and repository rows. A pack's
+    // `show_engine_credit = false` takes them away.
+    in property <bool> show-engine-credit: true;
+    // The note at the foot of a page about the keys that open Settings and the Developer HUD.
+    in property <bool> hint-banner: true;
+}

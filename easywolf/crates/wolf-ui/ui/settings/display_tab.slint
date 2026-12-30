@@ -1,0 +1,216 @@
+//
+// The Display page of the settings: how the game is drawn and how the HUD shows. The developer
+// switches and the app's own settings are on the System page.
+
+import { Shown } from "../palette.slint";
+import { ChoiceRow, Divider, FocusFrame, InfoBanner, MonoSwitch, Page, Row, Section } from "../widgets.slint";
+
+export component DisplayTab inherits Page {
+    in-out property <bool> extend-map;
+    // The row a pad or a keyboard has selected, as the overlay numbers its rows of this page
+    // (Extend Map 0, Scale Mode 1, Texture Filter 2, UI Size 3, Diagnostic HUD 4, HUD Corner 5),
+    // top to bottom; -1 for none.
+    in property <int> focused-row: -1;
+    in-out property <int> hud-corner;
+    in-out property <int> hud-mode;
+    in-out property <int> portrait-position;
+    in property <length> row-width;
+    in-out property <int> scale-mode;
+    in-out property <int> texture-filter;
+    in-out property <int> theme-mode;
+    // The interface size: Small 0, Medium 1, Large 2 (85%, 100% and 120%).
+    in-out property <int> ui-size: 1;
+    in-out property <int> vsync-mode;
+    in-out property <bool> frame-interpolation: true;
+    in-out property <bool> subpixel-scrolling: true;
+    // Camera follow: Off 0, Subtle 1, Smooth 2.
+    in-out property <int> camera-smoothing: 0;
+
+    // Where the UI Size row is, to see that a pad's ring follows it.
+    in-out property <length> ui-size-y;
+
+    // Where the Display tab's last section ends and its note begins, to see that nothing is between.
+    in-out property <length> diagnostics-end-y;
+
+    in-out property <length> display-note-y;
+
+    if Shown.extend-map || Shown.scale-mode || Shown.texture-filter || Shown.portrait-position || Shown.subpixel-scrolling || Shown.camera-smoothing: Section {
+        title: "RENDERING";
+        if Shown.extend-map: FocusFrame {
+            focused: root.focused-row == 0;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            Row {
+                label: "Extend Map (Widescreen)";
+                hint: "Renders beyond 4:3 into the letterbox margins";
+                MonoSwitch {
+                    focused: root.focused-row == 0;
+                    checked <=> root.extend-map;
+                }
+            }
+        }
+        if Shown.scale-mode && Shown.extend-map: Divider { }
+        if Shown.scale-mode: FocusFrame {
+            focused: root.focused-row == 1;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            ChoiceRow {
+                focused: root.focused-row == 1;
+                avail: root.row-width;
+                label: "Scale Mode";
+                badge: root.scale-mode == 0 ? "Aspect Ratio Lock" : "";
+                caption: root.scale-mode == 0 ? "Preserves original 4:3 content geometry with clean letterboxing." : root.scale-mode == 1 ? "Pixel-exact integer multiples for razor-sharp sprite edges." : "Expands viewport to fill the entire widescreen display.";
+                options: ["Aspect Fit", "Integer", "Stretch"];
+                current-index <=> root.scale-mode;
+            }
+        }
+        if Shown.texture-filter && (Shown.extend-map || Shown.scale-mode): Divider { }
+        if Shown.texture-filter: FocusFrame {
+            focused: root.focused-row == 2;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            ChoiceRow {
+                focused: root.focused-row == 2;
+                avail: root.row-width;
+                label: "Texture Filter";
+                badge: ["Crisp Pixel", "Sharp Pixel", "Smooth", "CRT Arcade", "Handheld LCD"][root.texture-filter];
+                caption: [
+                    "Exact, hard-edged pixels at any scale.",
+                    "Crisp pixel interiors with only the seams between pixels smoothed.",
+                    "Smooth bilinear blending between pixels.",
+                    "Scanlines, phosphor tint and a soft vignette, like an arcade monitor.",
+                    "A fine pixel grid and warm response, like a handheld's LCD.",
+                ][root.texture-filter];
+                options: ["Nearest", "Sharp", "Smooth", "CRT", "LCD"];
+                current-index <=> root.texture-filter;
+            }
+        }
+        if Shown.portrait-position && (Shown.extend-map || Shown.scale-mode || Shown.texture-filter): Divider { }
+        if Shown.portrait-position: ChoiceRow {
+            avail: root.row-width;
+            label: "Portrait View";
+            options: ["Top (Handheld)", "Center"];
+            current-index <=> root.portrait-position;
+        }
+        if Shown.subpixel-scrolling && (Shown.extend-map || Shown.scale-mode || Shown.texture-filter || Shown.portrait-position): Divider { }
+        if Shown.subpixel-scrolling: Row {
+            label: "Subpixel Smooth Scrolling";
+            hint: "Renders world motion at native display resolution to eliminate low-res pixel stepping";
+            MonoSwitch {
+                checked <=> root.subpixel-scrolling;
+            }
+        }
+        if Shown.camera-smoothing && (Shown.extend-map || Shown.scale-mode || Shown.texture-filter || Shown.portrait-position || Shown.subpixel-scrolling): Divider { }
+        if Shown.camera-smoothing: ChoiceRow {
+            avail: root.row-width;
+            label: "Smooth Camera Follow";
+            badge: ["Classic", "Subtle", "Smooth"][root.camera-smoothing];
+            caption: [
+                "The original 1:1 follow: the camera moves exactly as the game moves it.",
+                "A short critically damped follow that softens starts and stops.",
+                "A longer critically damped follow that glides behind the hero.",
+            ][root.camera-smoothing];
+            options: ["Off", "Subtle", "Smooth"];
+            current-index <=> root.camera-smoothing;
+        }
+    }
+    if Shown.theme-mode || Shown.ui-size: Section {
+        title: "INTERFACE";
+        if Shown.theme-mode: ChoiceRow {
+            avail: root.row-width;
+            label: "Theme Mode";
+            options: ["Dark", "Light", "System"];
+            current-index <=> root.theme-mode;
+        }
+        if Shown.ui-size && Shown.theme-mode: Divider { }
+        if Shown.ui-size: FocusFrame {
+            focused: root.focused-row == 3;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            property <length> window-y: self.absolute-position.y;
+            init => {
+                root.ui-size-y = self.window-y;
+            }
+            changed window-y => {
+                root.ui-size-y = self.window-y;
+            }
+            ChoiceRow {
+                focused: root.focused-row == 3;
+                avail: root.row-width;
+                label: "UI Size";
+                options: ["Small", "Medium", "Large"];
+                current-index <=> root.ui-size;
+            }
+        }
+    }
+    if Shown.vsync-mode || Shown.frame-interpolation: Section {
+        title: "PACING";
+        if Shown.vsync-mode: ChoiceRow {
+            avail: root.row-width;
+            label: "VSync / VRR";
+            gauge: true;
+            badge: ["Auto", "Mailbox", "VRR", "Off"][root.vsync-mode];
+            options: ["Auto", "Mailbox", "VRR", "Off"];
+            current-index <=> root.vsync-mode;
+        }
+        if Shown.vsync-mode && Shown.frame-interpolation: Divider { }
+        if Shown.frame-interpolation: Row {
+            label: "High-Refresh Interpolation";
+            hint: "Smooths movement to your display's full refresh rate (60-240 Hz) without altering game logic";
+            MonoSwitch {
+                checked <=> root.frame-interpolation;
+            }
+        }
+    }
+    if Shown.hud-mode || Shown.hud-corner: Section {
+        title: "DIAGNOSTICS";
+        property <length> window-end: self.absolute-position.y + self.height;
+        init => {
+            root.diagnostics-end-y = self.window-end;
+        }
+        changed window-end => {
+            root.diagnostics-end-y = self.window-end;
+        }
+        if Shown.hud-mode: FocusFrame {
+            focused: root.focused-row == 4;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            ChoiceRow {
+                focused: root.focused-row == 4;
+                avail: root.row-width;
+                label: "Diagnostic HUD";
+                options: ["Off", "Minimal", "Standard", "Detailed"];
+                current-index <=> root.hud-mode;
+            }
+        }
+        if Shown.hud-corner && Shown.hud-mode: Divider { }
+        if Shown.hud-corner: FocusFrame {
+            focused: root.focused-row == 5;
+            revealed(y, h) => {
+                root.reveal(y, h);
+            }
+            ChoiceRow {
+                focused: root.focused-row == 5;
+                avail: root.row-width;
+                label: "HUD Corner";
+                options: ["Top Left", "Top Right", "Bottom Left", "Bottom Right"];
+                current-index <=> root.hud-corner;
+            }
+        }
+    }
+    if Shown.hint-banner: InfoBanner {
+        property <length> window-y: self.absolute-position.y;
+        init => {
+            root.display-note-y = self.window-y;
+        }
+        changed window-y => {
+            root.display-note-y = self.window-y;
+        }
+        text: "In-game: press Back (Android) or F2 (Desktop/Web) to open Settings. Use a 3-finger tap or F1 / F3 / F9 to toggle the Developer HUD.";
+    }
+}

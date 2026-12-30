@@ -1,0 +1,201 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/wolf-core",
+    "crates/wolf-parsers",
+    "crates/wolf-render",
+    "crates/wolf-host",
+    "crates/wolf-host-ui",
+    "crates/wolf-ui",
+    "crates/wolf-desktop",
+    "crates/wolf-packer"
+]
+# `crates/wolf-plugin` is the front ends' swap point for a local plugin
+# (just plug): Cargo cannot `[patch]` a workspace member, so it stays outside.
+exclude = ["crates/wolf-plugin"]
+
+[workspace.package]
+rust-version = "1.101"
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+rust_2024_compatibility = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+cast_possible_truncation = "warn"
+doc_markdown = "warn"
+
+# Shipping binaries (desktop, Android, web) are built for the smallest size on disk. Abort-on-panic
+# drops the unwinding tables; nothing in a shipped binary catches a panic.
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The per-frame and per-byte hot loops keep full vectorization, unrolling and inlining: the software
+# rasteriser, the event VM and collision (wolf-core), the archive and format decoders (wolf-parsers),
+# the host (video decoding, audio mixing), the MIDI synthesizer and the audio, image and deflate
+# decoders. Everything else, the Slint UI (wolf-ui, slint) and the packer above all, stays
+# size-optimized.
+[profile.release.package.wolf-render]
+opt-level = 3
+
+[profile.release.package.wolf-core]
+opt-level = 3
+
+[profile.release.package.wolf-parsers]
+opt-level = 3
+
+[profile.release.package.wolf-host]
+opt-level = 3
+
+[profile.release.package.rustysynth]
+opt-level = 3
+
+[profile.release.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.image]
+opt-level = 3
+
+[profile.release.package.png]
+opt-level = 3
+
+[profile.release.package.fdeflate]
+opt-level = 3
+
+[profile.release.package.flate2]
+opt-level = 3
+
+[profile.release.package.lz4_flex]
+opt-level = 3
+
+[profile.release.package.symphonia]
+opt-level = 3
+
+[profile.release.package.symphonia-core]
+opt-level = 3
+
+[profile.release.package.symphonia-bundle-mp3]
+opt-level = 3
+
+[profile.release.package.symphonia-codec-aac]
+opt-level = 3
+
+[profile.release.package.symphonia-format-isomp4]
+opt-level = 3
+
+[profile.release.package.rusty_h264-decoder]
+opt-level = 3
+
+[profile.release.package.ogg]
+opt-level = 3
+
+# The verification tools (`just audit-corpus`, `just audit-mem`) are optimized for speed and keep
+# unwinding: the corpus sweeps catch the panic of one game and go on with the next.
+[profile.audit]
+inherits = "release"
+opt-level = 3
+lto = false
+codegen-units = 16
+panic = "unwind"
+strip = false
+
+# Line tables without variable info: panics keep their file:line backtraces,
+# the symbol tables (and compile and link times) shrink. `line-tables-only` is what that
+# always meant: plain `debug = 1` also kept type and scope info (a cold test build of the three
+# crates: 4.3 GB of target/ against 3.4 GB, same time and memory).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+debug = "line-tables-only"
+
+# Test builds don't need heavy optimization across the dependency graph.
+# opt-level = 1 keeps compilation fast (avoids expensive LLVM vectorization in wgpu/image/etc.)
+# while still running test assertions efficiently.
+[profile.test.package."*"]
+opt-level = 1
+
+# Override the [profile.dev.package.*] opt-level = 3 settings for workspace crates during `cargo test`:
+# -O1 cuts 1-file incremental rebuilds by ~6.7x (183s -> 27s) while keeping test runtime fast (~62s),
+# leaving `cargo run` (dev profile) at -O3 for interactive desktop-dev and golden_compare.
+[profile.test.package.wolf-core]
+opt-level = 1
+
+[profile.test.package.wolf-render]
+opt-level = 1
+
+[profile.test.package.wolf-host]
+opt-level = 1
+
+[profile.test.package.wolf-host-ui]
+opt-level = 1
+
+[profile.test.package.wolf-parsers]
+opt-level = 1
+
+# MIDI synthesis runs in real time on the audio thread; unoptimized it uses
+# a third of a core per track (10 s of music in 3.1 s), so dev builds
+# optimize the synthesizer alone.
+[profile.dev.package.rustysynth]
+opt-level = 3
+
+# The headless golden comparison renders a frame at every tick of a native burst's window (about
+# 200 ticks per checkpoint) and scores them against the burst's frames; unoptimized one frame takes
+# 0.2-1 s and a scored window half a minute. The software rasteriser, the host that drives it
+# and the tools crate that holds golden_compare and its scoring are optimized in dev builds.
+[profile.dev.package.wolf-render]
+opt-level = 3
+[profile.dev.package.wolf-host]
+opt-level = 3
+# The Slint bridge (settings modal, HUD, launcher) moved out of wolf-host keeps its optimization.
+[profile.dev.package.wolf-host-ui]
+opt-level = 3
+# The Slint UI is its own crate so that its 11 MB of generated Rust (some 2 GB of RAM to compile)
+# is rebuilt only when a `.slint` file changes; it keeps the optimization it had inside wolf-host.
+[profile.dev.package.wolf-ui]
+opt-level = 3
+
+# The event VM, variable resolution, string evaluation and collision physics run every frame of
+# a dev-profile `cargo run -p wolf-desktop`; unoptimized they drop frames and lag input. The
+# parsers feed them, and wgpu's validation and presentation run unoptimized in the same loop.
+[profile.dev.package.wolf-core]
+opt-level = 3
+
+[profile.dev.package.wolf-parsers]
+opt-level = 3
+
+[profile.dev.package.wgpu]
+opt-level = 3
+
+[profile.dev.package.wgpu-core]
+opt-level = 3
+
+[profile.dev.package.wgpu-hal]
+opt-level = 3
+
+# PNG encoding (deflate) dominates the map exports; unoptimized it is ~10x slower.
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+# Android controller D-pad (AXIS_HAT_X/Y) forwarded as DPAD key events.
+[patch.crates-io]
+winit = { path = "third_party/winit" }
