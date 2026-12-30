@@ -16,8 +16,8 @@ const packages = (...flags) => {
   const text = fs.readFileSync(script, 'utf8');
   const lines = text.slice(text.indexOf('pc() {'), text.indexOf('makedepends="$makedepends openssl"'));
   const mkxpz = flags.includes('-M') ? 'bundled' : flags.includes('-r') ? 'ruby' : flags.includes('-m') ? 'system' : '';
-  const ruby = flags.includes('-r') ? 1 : '';
-  return ` ${execFileSync('sh', ['-c', `mkxpz=${mkxpz} ruby=${ruby}\n${lines}\necho "$makedepends"`], { encoding: 'utf8' })
+  const ruby = flags.includes('-r') ? 1 : '', easywolf = flags.includes('-w') ? 1 : '';
+  return ` ${execFileSync('sh', ['-c', `mkxpz=${mkxpz} ruby=${ruby} easywolf=${easywolf} depends=\n${lines}\necho "$makedepends"`], { encoding: 'utf8' })
     .replace(/\s+/g, ' ')} `;
 };
 // Alpine only: /etc/apk is a mount point here, and creating it elsewhere would touch the host.
@@ -69,8 +69,8 @@ test('apk.sh asks for SDL2 build files by what they provide, so sdl2-compat syst
 
 test('apk.sh builds and stages through the Makefile, outside the checkout', () => {
   const text = fs.readFileSync(script, 'utf8');
-  assert.match(text, /make -C "\$src" install MKXPZ="\$mkxpz" PREFIX=\/usr DESTDIR="\$WORK\/pkg" BUILD="\$WORK\/build"/);
-  assert.doesNotMatch(text, /cmake (-S|--build|--install)|meson (setup|compile|install)/, 'the build is the Makefile\'s alone');
+  assert.match(text, /CARGO_HOME="\$WORK\/cargo" make -C "\$src" install MKXPZ="\$mkxpz" EASYWOLF="\$easywolf" PREFIX=\/usr DESTDIR="\$WORK\/pkg" BUILD="\$WORK\/build"/);
+  assert.doesNotMatch(text, /cmake (-S|--build|--install)|meson (setup|compile|install)|cargo build/, 'the build is the Makefile\'s alone');
 });
 
 test('apk.sh packages the checkout and installs it from the local repository', { skip: !usable && 'needs Alpine, root and unshare' }, () => {
@@ -116,11 +116,22 @@ test('apk.sh -m builds mkxp-z with Alpine libraries and depends on what it links
   assert.match(packages('-M'), / pc:wayland-client /);
   assert.doesNotMatch(packages(), / meson /, 'nor without -m');
   assert.match(text, /-M \| --mkxp-z-bundled\) mkxpz=bundled ;;/);
-  assert.match(text, /for exe in "\$WORK\/pkg\/usr\/lib\/tuxtavern\/lib\/mkxp-z"\/mkxp-z\.\*/);
+  assert.match(text, /for exe in "\$WORK\/pkg\/usr\/lib\/tuxtavern\/lib"\/mkxp-z\/mkxp-z\.\* .*\/lib\/easywolf\/wolf-desktop"/);
   assert.match(text, /depends="\$depends \$\(ldd "\$exe"/);
   const usage = spawnSync('sh', [script, '--bogus'], { encoding: 'utf8' });
   assert.equal(usage.status, 1);
   assert.match(usage.stderr, /usage: .*apk\.sh \[-m \| --mkxp-z \| -M \| --mkxp-z-bundled\]/);
+});
+
+test('apk.sh -w builds EasyWolf, with or without mkxp-z, and depends on what it links to and opens', () => {
+  for (const flags of [['-w'], ['-r', '-w']]) assert.match(packages(...flags), / rust cargo pc:alsa pc:libudev pc:fontconfig musl-utils /);
+  assert.match(packages('-r', '-w'), / meson .* ruby-dev /);
+  assert.doesNotMatch(packages('-w'), / meson /);
+  assert.doesNotMatch(packages('-m'), / cargo /);
+  assert.match(packages('-m'), / musl-utils /, 'which has ldd');
+  const text = fs.readFileSync(script, 'utf8');
+  assert.match(text, /-w \| --easywolf\) easywolf=1 ;;/);
+  assert.match(text, /depends="\$depends so:libwayland-client\.so\.0 so:libwayland-egl\.so\.1 so:libxkbcommon\.so\.0"/);
 });
 
 test('apk.sh -r builds mkxp-z with Alpine\'s Ruby, and only with Alpine\'s libraries', () => {

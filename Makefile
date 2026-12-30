@@ -1,9 +1,10 @@
-# Builds and installs TuxTavern: the tt launcher, PMJS (MV/MZ; pmjs/, CMake) and mkxp-z
-# (XP/VX/VX Ace; mkxp-z/, Meson). Each engine builds with its own build system, in BUILD.
+# Builds and installs TuxTavern: the tt launcher, PMJS (MV/MZ; pmjs/, CMake), mkxp-z (XP/VX/VX Ace;
+# mkxp-z/, Meson) and EasyWolf (WOLF RPG Editor; easywolf/, Cargo). Each engine builds with its own build system, in BUILD.
 #   make                      PMJS
 #   make MKXPZ=system         and mkxp-z, with the system's libraries and its own Ruby 3.1
 #   make MKXPZ=ruby           ... with the system's libraries and Ruby (lib/rgss/ruby32.rb fills in)
 #   make MKXPZ=bundled        ... with its own copies of every library (slow)
+#   make EASYWOLF=1           and EasyWolf, with or without MKXPZ
 #   doas make install         into /usr/local: what was built (PREFIX=~/.local needs no root)
 #   make uninstall | test | clean
 # CMAKE_FLAGS go to CMake, e.g. CMAKE_FLAGS=-DFETCHCONTENT_SOURCE_DIR_PMJS_EFFEKSEER=DIR (wiki/DEVELOPING.md).
@@ -12,12 +13,14 @@ PREFIX = /usr/local
 DESTDIR =
 BUILD = build
 MKXPZ =
+EASYWOLF =
 CMAKE_FLAGS =
 
 LIBDIR = $(DESTDIR)$(PREFIX)/lib/tuxtavern
 
 all: pmjs
 	@[ -z "$(MKXPZ)" ] || $(MAKE) mkxp-z
+	@[ -z "$(EASYWOLF)" ] || $(MAKE) easywolf
 
 pmjs:
 	@if [ -f "$(BUILD)/pmjs/CMakeCache.txt" ]; then set --; \
@@ -52,6 +55,15 @@ mkxp-z:
 		"$${mri:+, system Ruby $$mri}" >"$$stage/VERSION"; \
 	[ -z "$$mri" ] || for v in rubylibdir rubyarchdir; do pkg-config --variable=$$v "ruby-$$mri"; done >"$$stage/loadpath"
 
+# Cargo downloads the libraries Cargo.lock names into CARGO_HOME (~/.cargo). The stage is what install
+# copies to lib/easywolf.
+easywolf:
+	@set -e; command -v cargo >/dev/null || { echo "EASYWOLF=1 needs Rust and Cargo" >&2; exit 1; }; \
+	mkdir -p "$(BUILD)/easywolf/stage"; out=$$(cd "$(BUILD)/easywolf" && pwd -P); \
+	(cd easywolf && CARGO_TARGET_DIR="$$out/target" cargo build --release --locked -p wolf-desktop); \
+	cp "$$out/target/release/wolf-desktop" "$$out/stage/"; \
+	printf '%s (TuxTavern %s)\n' "$$(cut -c 1-7 easywolf/git-hash)" "$$(git log -1 --format=%h 2>/dev/null || echo unknown)" >"$$out/stage/VERSION"
+
 # The launcher's files go in first: PMJS's install lists every installed file in build-info.json,
 # which pmjs self-test checks. bin/tt finds its files from its own path, so PREFIX/bin gets a wrapper.
 install: all
@@ -63,6 +75,7 @@ install: all
 	find "$(LIBDIR)/share/tuxtavern" -type f -exec chmod 644 {} +
 	DESTDIR="$(DESTDIR)" cmake --install "$(BUILD)/pmjs" --prefix "$(PREFIX)/lib/tuxtavern"
 	@if [ -d "$(BUILD)/mkxp-z/stage" ]; then mkdir -p "$(LIBDIR)/lib" && cp -R "$(BUILD)/mkxp-z/stage" "$(LIBDIR)/lib/mkxp-z"; fi
+	@if [ -d "$(BUILD)/easywolf/stage" ]; then mkdir -p "$(LIBDIR)/lib" && cp -R "$(BUILD)/easywolf/stage" "$(LIBDIR)/lib/easywolf"; fi
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin"
 	printf '#!/bin/sh\nexec "%s/lib/tuxtavern/bin/tt" "$$@"\n' "$(PREFIX)" >"$(DESTDIR)$(PREFIX)/bin/tt"
 	chmod 755 "$(DESTDIR)$(PREFIX)/bin/tt"
@@ -81,6 +94,6 @@ test:
 	shellcheck pmjs/tools/pmjs.sh tools/apk.sh
 
 clean:
-	rm -rf "$(BUILD)/pmjs" "$(BUILD)/mkxp-z"
+	rm -rf "$(BUILD)/pmjs" "$(BUILD)/mkxp-z" "$(BUILD)/easywolf"
 
-.PHONY: all pmjs mkxp-z install uninstall test clean
+.PHONY: all pmjs mkxp-z easywolf install uninstall test clean

@@ -72,7 +72,7 @@ write(`${fx}/evb/GAME.EXE`, Buffer.from('MZ\0\0.enigma1\0', 'latin1'));
 // A PATH without package managers, build tools, node or pmjs; each case adds what it needs.
 const minbin = `${fx}/minbin`;
 fs.mkdirSync(minbin);
-const left = new Set(['apk', 'apt-get', 'dnf', 'pacman', 'zypper', 'node', 'nodejs', 'pmjs', 'cmake', 'ninja', 'samu', 'make', 'c++', 'pkg-config', 'git']);
+const left = new Set(['apk', 'apt-get', 'dnf', 'pacman', 'zypper', 'node', 'nodejs', 'pmjs', 'cmake', 'ninja', 'samu', 'make', 'c++', 'pkg-config', 'git', 'cargo']);
 for (const dir of ['/bin', '/usr/bin']) {
   for (const name of fs.readdirSync(dir)) {
     if (!left.has(name) && !exists(`${minbin}/${name}`)) fs.symlinkSync(`${dir}/${name}`, `${minbin}/${name}`);
@@ -120,13 +120,18 @@ test('tt detects games, adds them to the app launcher, and refuses what it canno
   write(`${fx}/xp/Game.ini`, Buffer.from('[Game]\r\nTitle=\x83\x89\x83C\r\n', 'latin1'));
   out = tuxtavern(['-d', `${fx}/xp`], { XDG_DATA_HOME: `${fx}/apps` }); check('a Shift-JIS title falls back to the folder name', out, 'Added xp to');
   write(`${fx}/xp/Game.ini`, ini);
-  out = tuxtavern(['--desktop', `${fx}/none`]); check('--desktop needs a game', out, 'no RPG Maker XP/VX/VX Ace/MV/MZ game found');
+  out = tuxtavern(['--desktop', `${fx}/none`]); check('--desktop needs a game', out, 'no RPG Maker XP/VX/VX Ace/MV/MZ or WOLF RPG Editor game found');
   out = tuxtavern(['--info', `${fx}/evb`]); check('an Enigma-packed exe is detected', out, 'engine:  evb'); check('and named', out, 'GAME.EXE (Enigma');
   out = tuxtavern(['--info', `${fx}/exe`]); check('a plain exe is not taken for Enigma', out, 'engine:  not recognized');
   out = tuxtavern(['--info', `${fx}/2k`]); check('RPG Maker 2000/2003 is not supported', out, 'engine:  not recognized');
   out = tuxtavern(['--info', `${fx}/eapp`]); check('nor are Electron apps', out, 'engine:  not recognized');
+  // WOLF RPG Editor: plain files (MY), folders packed one by one, one archive, and Pro's.
+  for (const [dir, file] of [['wolf', 'Data/BasicData/Game.dat'], ['wolfdir', 'data/BasicData.wolf'], ['wolf1', 'Data.wolf'], ['wolfpro', 'Data.wolfx']]) {
+    write(`${fx}/${dir}/${file}`, ''); write(`${fx}/${dir}/Game.exe`, ''); write(`${fx}/${dir}/Game.ini`, '[Set]\r\n');
+    out = tuxtavern(['--info', `${fx}/${dir}/Game.exe`]); check(`a WOLF game with ${file} is detected`, out, 'engine:  wolf');
+  }
   out = tuxtavern(['--info', `${fx}/html`]); check('nor NW.js apps that are not MV/MZ', out, 'engine:  not recognized');
-  out = tuxtavern([`${fx}/none`]); check('running a non-game fails', out, 'no RPG Maker XP/VX/VX Ace/MV/MZ game found');
+  out = tuxtavern([`${fx}/none`]); check('running a non-game fails', out, 'no RPG Maker XP/VX/VX Ace/MV/MZ or WOLF RPG Editor game found');
   out = tuxtavern(['--bogus']); check('unknown options are refused', out, 'unknown option');
   out = tuxtavern(['--wasd', `${fx}/mv`]); check('the Electron-only --wasd is gone', out, 'unknown option');
   done();
@@ -152,6 +157,7 @@ install) st=$DESTDIR$(cat "$MK_LOG.stage"); mkdir -p "$st/scripts/preload"; : >"
 esac
 `);
   script(`${bin}/git`, 'echo 1234567\n');
+  script(`${bin}/cargo`, 'echo "cargo $* pwd=$PWD" >>"$MK_LOG"; mkdir -p "$CARGO_TARGET_DIR/release"; : >"$CARGO_TARGET_DIR/release/wolf-desktop"; chmod +x "$CARGO_TARGET_DIR/release/wolf-desktop"\n');
   // Ruby 3.4 and 3.10 development files, as Alpine's ruby-dev has, unless NO_RUBY is set.
   script(`${bin}/pkg-config`, `[ -z "\${NO_RUBY:-}" ] || exit 0
 case $1 in
@@ -211,8 +217,14 @@ esac
   check('and --info says so', read(`${build}/mkxp-z/stage/VERSION`), ', system Ruby 3.10');
   out = mk(['mkxp-z', 'MKXPZ=ruby'], { env: { NO_RUBY: '1' } }); check('without them it says what to install', out, "MKXPZ=ruby needs Ruby's development files");
   out = mk(['mkxp-z', 'MKXPZ=bogus']); check('an unknown MKXPZ is refused', out, 'MKXPZ is system, ruby or bundled, not bogus');
+  ok('without EASYWOLF, no EasyWolf', !out.includes('cargo') && !exists(`${home}/lib/tuxtavern/lib/easywolf`));
+  out = mk(['install', 'EASYWOLF=1', `PREFIX=${home}`]);
+  check('EASYWOLF=1 builds easywolf/ with Cargo and the libraries Cargo.lock names', out, `cargo build --release --locked -p wolf-desktop pwd=${root}/easywolf`);
+  ok('in BUILD, leaving the checkout alone, and installs it as lib/easywolf', exists(`${home}/lib/tuxtavern/lib/easywolf/wolf-desktop`) && !exists(`${root}/easywolf/target`));
+  check("recording the upstream commit and TuxTavern's, for --info", read(`${home}/lib/tuxtavern/lib/easywolf/VERSION`), '32bda6f (TuxTavern 1234567)');
+  out = mk(['easywolf'], { path: noninja }); check('without Cargo it says what to install', out, 'EASYWOLF=1 needs Rust and Cargo');
   mk(['clean']);
-  ok('clean removes both builds', !exists(`${build}/pmjs`) && !exists(`${build}/mkxp-z`));
+  ok('clean removes every build', !exists(`${build}/pmjs`) && !exists(`${build}/mkxp-z`) && !exists(`${build}/easywolf`));
   done();
 });
 
@@ -249,6 +261,33 @@ test('the launcher finds an installed mkxp-z', () => {
   check('an mkxp-z on PATH (the old build-mkxp-z.sh) is not used', out, 'runtime: mkxp-z not installed');
   out = tuxtavern([`${inst}/xp`], { PATH: `${fx}/pm/apk:${minbin}`, WAYLAND_DISPLAY: 'wayland-0' });
   check('on Alpine through the package script', out, 'XP/VX/VX Ace games need mkxp-z (doas sh tools/apk.sh -m in a TuxTavern checkout)');
+  done();
+});
+
+test('WOLF RPG Editor games run on an installed EasyWolf, on Wayland only', () => {
+  const { check, ok, done } = checks();
+  const inst = `${fx}/instw`, game = `${inst}/my game`;
+  write(`${inst}/bin/tt`, fs.readFileSync(tt), 0o755);
+  fs.cpSync(`${root}/lib`, `${inst}/share/tuxtavern`, { recursive: true });
+  write(`${game}/Data/BasicData/Game.dat`, ''); write(`${game}/tuxtavern.env`, 'EASYWOLF_RENDERER=software\n');
+  const options = { tt: `${inst}/bin/tt` };
+  let out = tuxtavern(['-i', game], { PATH: minbin }, options);
+  check('without one it says how to get it', out, 'runtime: EasyWolf not installed (make EASYWOLF=1 && doas make install in a TuxTavern checkout)');
+  out = tuxtavern([game], { PATH: `${fx}/pm/apk:${minbin}` }, options);
+  check('on Alpine through the package script', out, 'WOLF RPG Editor games need EasyWolf (doas sh tools/apk.sh -w in a TuxTavern checkout)');
+  script(`${inst}/lib/easywolf/wolf-desktop`, 'echo "easywolf renderer=$EASYWOLF_RENDERER args=$#:$1:$2"\n'); write(`${inst}/lib/easywolf/VERSION`, '32bda6f (TuxTavern 1234567)\n');
+  out = tuxtavern(['-i', game], { PATH: minbin }, options);
+  check('--info shows which EasyWolf make built', out, `runtime: ${inst}/lib/easywolf/wolf-desktop (32bda6f (TuxTavern 1234567))`);
+  out = tuxtavern([game], { PATH: minbin }, options);
+  check('it gets the game folder and tuxtavern.env\'s settings', out, `easywolf renderer=software args=1:${game}:`);
+  out = tuxtavern(['-T', game], { PATH: minbin }, options); check('-T is the editor\'s test play', out, `args=2:${game}:Test_Of_Main`);
+  out = tuxtavern([game], { PATH: minbin, WAYLAND_DISPLAY: '' }, options); check('not without Wayland', out, 'runs games on Wayland only');
+  // Upstream opens an X11 window whenever DISPLAY is set, as it is under Xwayland.
+  const manifest = read(`${root}/easywolf/crates/wolf-desktop/Cargo.toml`);
+  ok('EasyWolf builds without X11', !/^\s*"x11"|^softbuffer = "/m.test(manifest) && !read(`${root}/easywolf/crates/wolf-desktop/src/lib.rs`).includes('with_x11'));
+  ok('nor arboard on Linux, which always brings it', !/target_os = "linux"[^\n]*\n(?:[a-z][^\n]*\n)*arboard/.test(manifest) && !/^name = "x11-dl"/m.test(read(`${root}/easywolf/Cargo.lock`)));
+  // cpal alone knows ALSA only: silent on PipeWire without its ALSA plugin.
+  ok('and with PulseAudio and PipeWire sound', /^cpal = .*"pulseaudio"/m.test(manifest) && /^name = "pulseaudio"/m.test(read(`${root}/easywolf/Cargo.lock`)));
   done();
 });
 
@@ -338,13 +377,13 @@ test('MV and MZ games run on pmjs, with the cheat menu, settings and the player\
   check('which leaves those plugins out before any loads', out, 'var skip = ["MOD/DRGN_TranslationUI", "Other"];');
   check('saying so', out, 'tt: TUXTAVERN_SKIP leaves out');
   out = game([`${fx}/mz`]); check('an MZ game runs from its own folder', out, `pmjs run --game ${fx}/mz --save-root ${fx}/mz/save driver=wayland`);
-  out = game(['-T', `${fx}/mz`]); check('-T says it is XP/VX/VX Ace only', out, '-T works for XP/VX/VX Ace games only');
+  out = game(['-T', `${fx}/mz`]); check('-T says it is not for MV/MZ', out, '-T works for XP/VX/VX Ace and WOLF games only');
   write(`${fx}/mvenv/www/js/rpg_core.js`, '');
   write(`${fx}/mvenv/TuxTavern.env`, '# PMJS_RENDER_HZ=120\r\nPMJS_RENDER_HZ=30\r\n\r\nTUXTAVERN_SKIP=Foo,Bar\r\nPATH=/nowhere\r\nPMJS_NOVALUE\r\n');
   out = game([`${fx}/mvenv`]);
   check("a game's tuxtavern.env sets PMJS_* variables", out, 'driver=wayland hz=30');
   check('and TUXTAVERN_* ones', out, 'var skip = ["Foo", "Bar"];');
-  check('but no others', out, 'only PMJS_*, TUXTAVERN_* and SDL_* are read, not: PATH=/nowhere');
+  check('but no others', out, 'only PMJS_*, EASYWOLF_*, TUXTAVERN_* and SDL_* are read, not: PATH=/nowhere');
   check('a line without = is pointed out', out, "no '=' in: PMJS_NOVALUE");
   out = game([`${fx}/mvenv`], { PMJS_RENDER_HZ: '60' }); check('what the environment sets wins over tuxtavern.env', out, 'driver=wayland hz=60');
   out = game(['-i', `${fx}/mvenv`]); check('--info names tuxtavern.env', out, `settings: ${fx}/mvenv/TuxTavern.env`);

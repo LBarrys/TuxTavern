@@ -1,8 +1,8 @@
 # Developing TuxTavern
 
-Run the commands from the repository root. `pmjs/` and `mkxp-z/` are the engines, laid out as upstream,
-each with its own build system (CMake, Meson); the root holds the launcher, `lib/`, the `Makefile` that
-drives both, `tools/apk.sh` and what both share.
+Run the commands from the repository root. `pmjs/`, `mkxp-z/` and `easywolf/` are the engines, laid out
+as upstream, each with its own build system (CMake, Meson, Cargo); the root holds the launcher, `lib/`, the `Makefile` that
+drives them, `tools/apk.sh` and what both share.
 
 ## Build
 
@@ -47,6 +47,13 @@ shellcheck pmjs/tools/pmjs.sh tools/apk.sh
 looks for it. With `MKXPZ=ruby` (`apk.sh -r`) it links the newest Ruby whose
 development files are installed and writes that Ruby's library folders to `loadpath` for the launcher;
 `lib/rgss/ruby32.rb` puts back what Ruby 3.2 removed (`Fixnum`, `File.exists?`, `Object#=~`, taint).
+
+`easywolf/` is EasyWolf's `master` at the commit in `easywolf/git-hash`: the crates the desktop player
+needs, without the Android and web players, tools, docs and CI, and without winit's X11 code. TuxTavern's
+changes: Wayland only (no X11 in winit, softbuffer or `event_loop`, no arboard on Linux) and cpal's
+PulseAudio output. Port upstream commits with `--directory=easywolf` as above, then `cargo metadata` in
+`easywolf/` to bring `Cargo.lock` along. `make easywolf` builds it into `BUILD/easywolf/stage`, installed
+as `lib/easywolf`. Its own tests: `cargo test --workspace` in `easywolf/`.
 
 `pmjs/` is PMJS's tree. Port upstream commits the same way (`--directory=pmjs`), after rewriting them
 through `pmjs/tools/upstream-paths.txt`, which lists upstream files that live at another path here.

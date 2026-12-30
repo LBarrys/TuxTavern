@@ -30,9 +30,10 @@ function which(name) {
   return '';
 }
 const json = JSON.stringify;
-// How to install TuxTavern's MV/MZ runtime from a checkout, and mkxp-z, built the same way.
+// How to install TuxTavern's MV/MZ runtime from a checkout, and mkxp-z and EasyWolf, built the same way.
 function pmjsHint() { return which('apk') ? 'doas sh tools/apk.sh' : 'make && doas make install'; }
 function mkxpzHint() { return which('apk') ? 'doas sh tools/apk.sh -m' : 'make MKXPZ=system && doas make install'; }
+function easywolfHint() { return which('apk') ? 'doas sh tools/apk.sh -w' : 'make EASYWOLF=1 && doas make install'; }
 
 // A path pattern under DIR (* and ? within one folder), any letter case, its matches in name order.
 function globCi(dir, pattern) {
@@ -55,10 +56,11 @@ function globCi(dir, pattern) {
 const USAGE = `Usage: tt [-T | -C | -i | -d] [GAME_DIR | GAME.exe]
        tt -e SAVE_FILE
 
-Runs a Windows RPG Maker XP/VX/VX Ace/MV/MZ game natively (default: the current directory).
+Runs a Windows RPG Maker XP/VX/VX Ace/MV/MZ or WOLF RPG Editor game natively (default: the
+current directory).
 
-  -T, --test      XP/VX/VX Ace: playtest mode (F9 debug menu)
-  -C, --no-cheat  turn off the F8 cheat menu (on by default)
+  -T, --test      XP/VX/VX Ace: playtest mode (F9 debug menu); WOLF: test play
+  -C, --no-cheat  RPG Maker: turn off the F8 cheat menu (on by default)
   -i, --info      show what was detected
   -d, --desktop   add the game to the app launcher
   -e, --edit-save open a save as JSON in $EDITOR, write it back on exit
@@ -105,19 +107,19 @@ async function main(argv) {
   const has = pattern => !!findCi(pattern);
 
   // The game folder's tuxtavern.env: NAME=value lines, read as data, not run. Only PMJS_*,
-  // TUXTAVERN_* and SDL_* names; what the environment already sets wins.
+  // EASYWOLF_*, TUXTAVERN_* and SDL_* names; what the environment already sets wins.
   let settings = findCi('tuxtavern.env');
   if (settings && isFile(`${game}/${settings}`)) {
     settings = `${game}/${settings}`;
     for (const line of lines(read(settings))) {
       if (line === '' || line.startsWith('#')) continue;
       const name = line.split('=')[0];
-      if (/^(PMJS_|TUXTAVERN_|SDL_)[A-Za-z0-9_]*$/.test(name)) {
+      if (/^(PMJS_|EASYWOLF_|TUXTAVERN_|SDL_)[A-Za-z0-9_]*$/.test(name)) {
         if (name === line) { warn(`${settings}: no '=' in: ${line}`); continue; }
         if (!(name in env)) env[name] = line.slice(name.length + 1);
         continue;
       }
-      warn(`${settings}: only PMJS_*, TUXTAVERN_* and SDL_* are read, not: ${line}`);
+      warn(`${settings}: only PMJS_*, EASYWOLF_*, TUXTAVERN_* and SDL_* are read, not: ${line}`);
     }
   } else settings = '';
   const nw = findCi('package.nw');
@@ -127,8 +129,8 @@ async function main(argv) {
   const unpacked = `${data}/unpacked/${id}`;
   const rtp = `${data}/rtp`;
 
-  // An install keeps pmjs beside this script (in a checkout, pmjs/ is its source), and mkxp-z in
-  // lib/mkxp-z (make MKXPZ=...).
+  // An install keeps pmjs beside this script (in a checkout, pmjs/ is its source), mkxp-z in
+  // lib/mkxp-z (make MKXPZ=...) and EasyWolf in lib/easywolf (make EASYWOLF=1).
   const pmjs = executable(`${here}/pmjs`) ? `${here}/pmjs` : which('pmjs');
   // An install's bin/pmjs only starts pmjs.mjs with the install root, so tt starts it itself.
   const pmjsScript = `${here}/../share/pmjs/tools/pmjs.mjs`;
@@ -141,6 +143,9 @@ async function main(argv) {
   }
   // mkxp-z's own Ruby scripts (win32_wrap.rb and others), which lib/rgss/all.rb loads.
   const preload = mkxpz && isFile(`${path.dirname(mkxpz)}/scripts/preload/win32_wrap.rb`) ? `${path.dirname(mkxpz)}/scripts/preload` : '';
+
+  const easywolfDir = `${here}/../lib/easywolf`;
+  const easywolf = executable(`${easywolfDir}/wolf-desktop`) ? `${fs.realpathSync(easywolfDir)}/wolf-desktop` : '';
 
   // A packed game's exe: Enigma Virtual Box, or NW.js with the game zipped onto its end.
   function packedExe() {
@@ -162,6 +167,9 @@ async function main(argv) {
   else if (has('js/rmmz_core.js')) engine = 'mz';
   else if (has('package.nw')) engine = 'nwjs-zip';
   else if (has('data/*.r?data*') || (has('game.ini') && has('game.rgss*'))) engine = 'rgss';
+  // WOLF RPG Editor: plain files, packed folder by folder, or in one archive (.wolfx: Pro's, which
+  // EasyWolf refuses by name).
+  else if (has('data/basicdata/game.dat*') || has('data/basicdata.wolf*') || has('data.wolf*')) engine = 'wolf';
   else if ((packed = packedExe())) engine = 'evb';
 
   function rtpNames() {
@@ -211,6 +219,11 @@ async function main(argv) {
       for (const name of rtpNames().map(n => n.trim())) {
         console.log(isDir(`${rtp}/${name}`) ? `rtp:     ${name}, installed` : `rtp:     ${name}, not installed in ${rtp}/${name}`);
       }
+    } else if (engine === 'wolf') {
+      let built = '';
+      try { built = fs.readFileSync(`${path.dirname(easywolf)}/VERSION`, 'utf8').trim(); } catch {}
+      console.log(easywolf ? `runtime: ${easywolf}${built ? ` (${built})` : ''}`
+        : `runtime: EasyWolf not installed (${easywolfHint()} in a TuxTavern checkout)`);
     } else if (engine === 'mv' || engine === 'mz') {
       if (pmjs) {
         const result = childProcess.spawnSync(...pmjsCommand(['--version']), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -234,7 +247,7 @@ async function main(argv) {
   }
 
   if (mode === 'desktop') {
-    if (!engine) die(`no RPG Maker XP/VX/VX Ace/MV/MZ game found in ${game}`);
+    if (!engine) die(`no RPG Maker XP/VX/VX Ace/MV/MZ or WOLF RPG Editor game found in ${game}`);
     const name = gameTitle();
     const icon = findCi('www/icon/icon.png') || findCi('icon/icon.png');
     const apps = `${env.XDG_DATA_HOME || `${env.HOME}/.local/share`}/applications`;
@@ -255,7 +268,7 @@ async function main(argv) {
   // cache to ours.
   function runPmjs() {
     if (!pmjs) die(`MV/MZ games need pmjs (${pmjsHint()} in a TuxTavern checkout)`);
-    if (test) warn('-T works for XP/VX/VX Ace games only');
+    if (test) warn('-T works for XP/VX/VX Ace and WOLF games only');
     const www = findCi('www');
     const dir = www && isDir(`${game}/${www}/js`) ? `${game}/${www}` : game;
     const cache = `${env.XDG_CACHE_HOME || `${env.HOME}/.cache`}/tuxtavern/pmjs/${id}`;
@@ -390,7 +403,12 @@ async function main(argv) {
     Object.assign(env, { SDL_VIDEODRIVER: 'wayland', SRCDIR: conf, TUXTAVERN_SHIM_DIR: `${lib}/rgss`, TUXTAVERN_RGSS_VERSION: String(rgss), TUXTAVERN_CHEAT: cheat });
     return exec(mkxpz, test ? ['test'] : [], { cwd: conf });
   }
-  die(`no RPG Maker XP/VX/VX Ace/MV/MZ game found in ${game}`);
+  if (engine === 'wolf') {
+    if (!easywolf) die(`WOLF RPG Editor games need EasyWolf (${easywolfHint()} in a TuxTavern checkout)`);
+    // Test_Of_Main: Game.exe's own argument for the editor's test play.
+    return exec(easywolf, [game, ...(test ? ['Test_Of_Main'] : [])]);
+  }
+  die(`no RPG Maker XP/VX/VX Ace/MV/MZ or WOLF RPG Editor game found in ${game}`);
 }
 
 // Opens a save as JSON in $EDITOR, and writes it back in the game's format if it changed.

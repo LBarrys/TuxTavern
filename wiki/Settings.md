@@ -72,3 +72,18 @@ The game's logic always runs at 60 updates a second, as in NW.js, whatever the d
 | `PMJS_STRICT_COMPAT=1` | Stop at the first one |
 | `PMJS_REQUIRE_HARDWARE_GL=1` | Refuse to run on software rendering |
 | `PMJS_NODE` | The Node.js binary to use (default `node`) |
+
+## EasyWolf (WOLF RPG Editor)
+
+F2 in the game opens its settings; these are for what must be set before it starts.
+
+| Variable | Effect |
+|---|---|
+| `EASYWOLF_RENDERER` | `auto` (default), `wgpu` (GPU only) or `software` |
+| `EASYWOLF_GPU_POWER` | With two GPUs: `low` (default, integrated) or `high` |
+| `EASYWOLF_SCALE_FILTER` | `nearest` (default) or `linear` |
+| `EASYWOLF_INTEGER_SCALE` | `on`: whole multiples only, sharp pixels |
+| `EASYWOLF_PRESENT_MODE` | `auto-vsync` (default), `mailbox`, `immediate`, ... |
+| `EASYWOLF_HOST_LOCALE` | The Windows language the game sees: `ja` (default) or `en` |
+| `EASYWOLF_SOUNDFONT` | A `.sf2` file for MIDI music. Default: one in the game folder, the system's, or a small built-in one |
+| `EASYWOLF_GAME_PASSPHRASE` | The passphrase of a game packed with one, in hex |

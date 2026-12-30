@@ -3,16 +3,18 @@
 # local repository BusyLinux's update.sh uses (set up here on plain Alpine). As root:
 #   git pull && doas sh tools/apk.sh       # -m: with mkxp-z, for XP/VX/VX Ace (-M: its own libraries)
 #                                          # -r: -m, with Alpine's Ruby instead of mkxp-z's own 3.1
+#                                          # -w: with EasyWolf, for WOLF RPG Editor games
 set -eu
 
 die() { printf 'apk.sh: %s\n' "$*" >&2; exit 1; }
-mkxpz='' ruby=''
+mkxpz='' ruby='' easywolf=''
 for arg; do
 	case $arg in
 	-m | --mkxp-z) mkxpz=system ;;
 	-M | --mkxp-z-bundled) mkxpz=bundled ;;
 	-r | --system-ruby) ruby=1 ;;
-	*) die "usage: $0 [-m | --mkxp-z | -M | --mkxp-z-bundled] [-r | --system-ruby]" ;;
+	-w | --easywolf) easywolf=1 ;;
+	*) die "usage: $0 [-m | --mkxp-z | -M | --mkxp-z-bundled] [-r | --system-ruby] [-w | --easywolf]" ;;
 	esac
 done
 if [ -n "$ruby" ]; then
@@ -43,6 +45,13 @@ bundled) makedepends="$makedepends meson python3 bison ruby perl bash $(pc wayla
 	wayland-protocols xkbcommon)" ;;
 esac
 [ -z "$ruby" ] || makedepends="$makedepends ruby-dev"
+if [ -n "$easywolf" ]; then
+	makedepends="$makedepends rust cargo $(pc alsa libudev fontconfig)"
+	# Opened at run time, so ldd does not list them.
+	depends="$depends so:libwayland-client.so.0 so:libwayland-egl.so.1 so:libxkbcommon.so.0"
+fi
+# ldd, for what the engines link to.
+[ -z "$mkxpz$easywolf" ] || makedepends="$makedepends musl-utils"
 makedepends="$makedepends openssl"
 
 # The checkout belongs to a user; without this git refuses it, and build-info.json
@@ -73,18 +82,18 @@ grep -q " ${REPO%/*}\$" /etc/apk/repositories || echo "v3 @busylinux ${REPO%/*}"
 
 rm -rf "$WORK"
 mkdir -p "$REPO"
-make -C "$src" install MKXPZ="$mkxpz" PREFIX=/usr DESTDIR="$WORK/pkg" BUILD="$WORK/build"
-if [ -n "$mkxpz" ]; then
-	# What mkxp-z links to from Alpine becomes part of the package's dependencies.
-	for exe in "$WORK/pkg/usr/lib/tuxtavern/lib/mkxp-z"/mkxp-z.*; do :; done
+CARGO_HOME="$WORK/cargo" make -C "$src" install MKXPZ="$mkxpz" EASYWOLF="$easywolf" PREFIX=/usr DESTDIR="$WORK/pkg" BUILD="$WORK/build"
+# What mkxp-z and EasyWolf link to from Alpine becomes part of the package's dependencies.
+for exe in "$WORK/pkg/usr/lib/tuxtavern/lib"/mkxp-z/mkxp-z.* "$WORK/pkg/usr/lib/tuxtavern/lib/easywolf/wolf-desktop"; do
+	[ -f "$exe" ] || continue
 	depends="$depends $(ldd "$exe" | awk '$1 ~ /^lib/ && $3 ~ /^\/(usr\/)?lib\// { print "so:" $1 }' | sort -u | tr '\n' ' ')"
-fi
+done
 
 # Not stripped: PMJS checks its installed files against build-info.json.
 rm -f "$REPO"/tuxtavern-[0-9]*.apk
 apk mkpkg --files "$WORK/pkg" --info name:tuxtavern --info "version:$version-r$release" \
 	--info "arch:$arch" --info license:MIT --info url:https://github.com/LBarrys/TuxTavern \
-	--info "description:Runs RPG Maker XP/VX/VX Ace/MV/MZ games natively, without Wine or a browser" \
+	--info "description:Runs RPG Maker and WOLF RPG Editor games natively, without Wine or a browser" \
 	--info origin:tuxtavern --info "depends:$depends" \
 	--sign-key "$KEY" --output "$REPO/tuxtavern-$version-r$release.apk"
 apk mkndx --output "$REPO/Packages.adb" --sign-key "$KEY" "$REPO"/*.apk >/dev/null

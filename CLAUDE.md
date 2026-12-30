@@ -1,8 +1,9 @@
 # TuxTavern
 
-Runs Windows RPG Maker XP/VX/VX Ace/MV/MZ games natively on Linux (glibc or musl). One project: the
-`tt` launcher, PMJS (MV/MZ, from github.com/bbbreaddd/pmjs) and, for now, mkxp-z (XP/VX/VX Ace).
-`pmjs/` and `mkxp-z/` hold each engine's files, laid out as upstream; the root holds what both share
+Runs Windows RPG Maker XP/VX/VX Ace/MV/MZ and WOLF RPG Editor games natively on Linux (glibc or musl). One project: the
+`tt` launcher, PMJS (MV/MZ, from github.com/bbbreaddd/pmjs), EasyWolf (WOLF RPG Editor, from
+github.com/Mysterken/EasyWolf) and, for now, mkxp-z (XP/VX/VX Ace).
+`pmjs/`, `easywolf/` and `mkxp-z/` hold each engine's files, laid out as upstream; the root holds what both share
 (launcher, `lib/`, install scripts, docs, licences).
 
 ## Goals
@@ -19,9 +20,9 @@ Runs Windows RPG Maker XP/VX/VX Ace/MV/MZ games natively on Linux (glibc or musl
 - Commit and push straight to `main`. No branches or pull requests.
 - When asked to analyse or research, give findings first; edit only when asked.
 - Report what was and wasn't tested; say plainly when something couldn't be checked on a real game.
-- Upstream changes (bbbreaddd/pmjs, mkxp-z): understand the core of each change, then implement it only
+- Upstream changes (bbbreaddd/pmjs, mkxp-z, EasyWolf): understand the core of each change, then implement it only
   if TuxTavern needs it, and say why either way. Never merge wholesale.
-- Respect licences: GPL-3.0 as a whole; `pmjs/` keeps MIT, `lib/rgss/` is CC0; update `REUSE.toml`.
+- Respect licences: GPL-3.0 as a whole; `pmjs/` keeps MIT, `easywolf/` MIT OR Apache-2.0, `lib/rgss/` is CC0; update `REUSE.toml`.
 
 ## Code
 
@@ -35,7 +36,7 @@ Runs Windows RPG Maker XP/VX/VX Ace/MV/MZ games natively on Linux (glibc or musl
   Node before 22.15 has no `execve`, so there the game runs as its child.
 - `pmjs/tools/pmjs.sh` and `tools/apk.sh` are POSIX sh: `shellcheck` clean, run under
   bash, dash and BusyBox sh. The `Makefile` builds each engine with its own build system (pmjs/: CMake,
-  mkxp-z/: Meson) and installs; its recipes are POSIX sh too.
+  mkxp-z/: Meson, easywolf/: Cargo) and installs; its recipes are POSIX sh too.
 - MV/MZ: behave like NW.js (e.g. `require`/`process` in the page, no `module`/`exports`).
 - RGSS shims loaded before the game's scripts hook with `alias_method`, never `prepend`
   (a game's later `alias` would recurse forever). `prepend` only after game scripts load.

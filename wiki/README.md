@@ -1,12 +1,13 @@
 # TuxTavern wiki
 
-TuxTavern runs Windows RPG Maker games natively on Linux, on Wayland, without Wine or a browser.
-It is one command, `tt`, in front of two engines:
+TuxTavern runs Windows RPG Maker and WOLF RPG Editor games natively on Linux, on Wayland, without Wine or a browser.
+It is one command, `tt`, in front of three engines:
 
 | Game | Engine |
 |---|---|
 | MV (Pixi 4 or Pixi 7), MZ, `package.nw` | [PMJS](https://github.com/bbbreaddd/pmjs): the game's own JavaScript on Node.js, drawn with OpenGL ES |
 | XP, VX, VX Ace | [mkxp-z](https://github.com/mkxp-z/mkxp-z): the game's own Ruby scripts on a reimplementation of RGSS |
+| WOLF RPG Editor 2 and 3 | [EasyWolf](https://github.com/Mysterken/EasyWolf): a reimplementation of the editor's `Game.exe` |
 | Enigma Virtual Box `.exe`, or an NW.js `.exe` with the game inside | unpacked on first run, then as above |
 
 `tt` looks at the folder, works out which engine and version the game needs, and starts it.

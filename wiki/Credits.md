@@ -3,6 +3,8 @@
 - MV and MZ run on [PMJS](https://github.com/bbbreaddd/pmjs) (bread), here with rpgm's changes.
 - XP, VX and VX Ace run on [mkxp-z](https://github.com/mkxp-z/mkxp-z) (Ancurio, Splendide Imaginarius,
   white-axe); TuxTavern extends its `win32_wrap.rb` and `kgl2_wrap.rb`.
+- WOLF RPG Editor games run on [EasyWolf](https://github.com/Mysterken/EasyWolf) (Mysterken); see
+  `easywolf/CREDITS.md` for its own. The editor is by SmokingWOLF, who has no part in either.
 - The launcher comes from rpgm, based on
   [rpgmakermlinux-cicpoffs](https://github.com/bakustarver/rpgmakermlinux-cicpoffs) (bakustarver), with
   ideas from [Kawariki](https://github.com/Orochimarufan/Kawariki) (Taeyeon Mori) and
@@ -17,5 +19,6 @@
 
 ## Licences
 
-GPL-3.0 as a whole (`LICENSE`). PMJS's files stay MIT (`pmjs/LICENSE`); the shims in `lib/rgss/` are
+GPL-3.0 as a whole (`LICENSE`). PMJS's files stay MIT (`pmjs/LICENSE`), EasyWolf's MIT or
+Apache-2.0; the shims in `lib/rgss/` are
 CC0. `REUSE.toml` says which file is under which licence, and `LICENSES/` holds the texts.

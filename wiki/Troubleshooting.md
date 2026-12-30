@@ -12,6 +12,8 @@ started `tt` from.
 | A plugin or script stops it, e.g. one that builds an HTML page | `TUXTAVERN_SKIP=PluginName tt GAME` leaves it out. Name several with commas |
 | XP/VX/VX Ace: one of TuxTavern's shims breaks it | `TUXTAVERN_RGSS_SKIP=name tt GAME` (names from `lib/rgss/`, without `.rb`) |
 | XP/VX/VX Ace isn't detected | TuxTavern was installed without mkxp-z: `make MKXPZ=system && doas make install`, or `doas sh tools/apk.sh -m` |
+| A WOLF RPG Editor game says it needs EasyWolf | `make EASYWOLF=1 && doas make install`, or `doas sh tools/apk.sh -w` (with the options you used before) |
+| "uses WOLF RPG Editor Pro protection" | EasyWolf can't run those games |
 | Nothing opens | TuxTavern needs a Wayland session; it has no X11 support |
 | An app launcher entry broke after updating | The command is now `tt`: run `tt --desktop GAME` again |
 
