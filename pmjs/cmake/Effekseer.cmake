@@ -1,6 +1,11 @@
 if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)
 endif()
+# Effekseer's old cmake_minimum_required, on CMake 4.4 and newer (CMAKE_WARN_DEPRECATED below is for older
+# ones). FetchContent's functions keep the state they were defined in, so it is set before; only this file's.
+if(COMMAND cmake_diagnostic)
+  cmake_diagnostic(SET CMD_DEPRECATED IGNORE)
+endif()
 
 include(FetchContent)
 find_package(Git REQUIRED)

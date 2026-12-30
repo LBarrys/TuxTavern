@@ -18,4 +18,6 @@ test('the native build stays free of the GCC 15 warnings it used to print', () =
   const effekseer = read('cmake/Effekseer.cmake');
   for (const target of ['Effekseer', 'EffekseerRendererGL'])
     assert.match(effekseer, new RegExp('target_compile_options\\(' + target + ' PRIVATE -w\\)'), target);
+  // Its cmake_minimum_required: CMake 4.4 and newer need this, before FetchContent is included.
+  assert.match(effekseer, /if\(COMMAND cmake_diagnostic\)\s+cmake_diagnostic\(SET CMD_DEPRECATED IGNORE\)[\s\S]*\ninclude\(FetchContent\)/);
 });
