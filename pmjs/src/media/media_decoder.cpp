@@ -59,6 +59,12 @@ using Frame = std::unique_ptr<AVFrame, FrameDeleter>;
 using Swr = std::unique_ptr<SwrContext, SwrDeleter>;
 using Sws = std::unique_ptr<SwsContext, decltype(&sws_freeContext)>;
 
+// Bad data after some audio ends the sound there, as in Chromium: FFmpeg 9.1 reports the empty last
+// packet some encoders write as invalid data. Read errors (EIO) and files with no audio still fail.
+bool endsAudio(int result, bool decodedAny) {
+  return result == AVERROR_EOF || (result == AVERROR_INVALIDDATA && decodedAny);
+}
+
 bool configureVideoColors(SwsContext* scaler, const AVFrame& frame, std::string* error) {
   int* sourceCoefficients = nullptr;
   int* outputCoefficients = nullptr;
@@ -414,7 +420,7 @@ std::optional<DecodedAudio> MediaDecoder::decodeAudio(
     }
     av_packet_unref(packet.get());
   }
-  if (result != AVERROR_EOF) { fail(error, "cannot read audio packet: " + ffError(result)); return std::nullopt; }
+  if (!endsAudio(result, !output.samples.empty())) { fail(error, "cannot read audio packet: " + ffError(result)); return std::nullopt; }
   result = avcodec_send_packet(codec.get(), nullptr);
   if (result < 0 && result != AVERROR_EOF) { fail(error, "cannot flush audio decoder: " + ffError(result)); return std::nullopt; }
   if (!drain()) return std::nullopt;
@@ -827,6 +833,7 @@ struct AudioDecoderSession::Impl {
     while (true) {
       int result = avcodec_receive_frame(codec.get(), frame.get());
       if (result >= 0) {
+        decodedAny = true;
         const int capacity = av_rescale_rnd(
           swr_get_delay(resampler.get(), codec->sample_rate) + frame->nb_samples,
           48000, codec->sample_rate, AV_ROUND_UP);
@@ -876,7 +883,7 @@ struct AudioDecoderSession::Impl {
       }
       while (true) {
         result = av_read_frame(format.get(), packet.get());
-        if (result == AVERROR_EOF) {
+        if (endsAudio(result, decodedAny)) {
           if (!sentEof) { avcodec_send_packet(codec.get(), nullptr); sentEof = true; }
           break;
         }
@@ -899,7 +906,7 @@ struct AudioDecoderSession::Impl {
   Format format{nullptr}; Codec codec{nullptr}; Packet packet{nullptr};
   Frame frame{nullptr}; Swr resampler{nullptr}; AVStream* stream = nullptr;
   int streamIndex = -1; double durationSeconds = 0.0, discardUntil = 0.0;
-  std::uint64_t loopStart = 0, loopEnd = 0; bool sentEof = false;
+  std::uint64_t loopStart = 0, loopEnd = 0; bool sentEof = false, decodedAny = false;
   std::uint64_t seekFramesToDiscard = 0;
   std::vector<float> pending; std::size_t pendingOffset = 0;
 };
