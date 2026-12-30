@@ -322,6 +322,46 @@ fn base_scene<'a>(texture: &'a Texture, list: &mut DrawList<'a>) -> FrameBuffer 
 }
 
 #[test]
+fn a_smoothed_turned_quad_blends_its_texels_and_fades_at_its_edge() {
+    let Some(mut gpu) = renderer() else { return };
+    // Left half black, right half white, turned an eighth.
+    let pixels = (0..16 * 16)
+        .map(|at| {
+            if at % 16 < 8 {
+                Color::BLACK
+            } else {
+                Color::WHITE
+            }
+        })
+        .collect();
+    let texture = Texture::from_rgba(16, 16, pixels).unwrap();
+    let mut shades = |filter| {
+        let mut list = DrawList::new(Color::rgb(0, 0, 255));
+        let texref = list.texture_by_content(&texture);
+        list.push(crate::gpu::draw_list::Quad {
+            texture: texref,
+            cell: Rect::new(0, 0, 16, 16),
+            shape: Shape::Affine {
+                corners: [(32.0, 0.0), (64.0, 32.0), (0.0, 32.0), (32.0, 64.0)],
+                clip: true,
+            },
+            filter,
+            paint: Paint::PLAIN,
+            mask_color: [0; 3],
+            band: None,
+        });
+        let frame = rendered(&mut gpu, &list, (64, 64));
+        let grey = |c: &&Color| c.r == c.g && c.g == c.b && c.r > 20 && c.r < 235;
+        let edge = |c: &&Color| c.b > c.r && c.b < 255 && c.r < 20;
+        let count = |seen: &dyn Fn(&&Color) -> bool| frame.pixels.iter().filter(seen).count();
+        (count(&grey), count(&edge))
+    };
+    assert_eq!(shades(Filter::Nearest), (0, 0));
+    let (between, faded) = shades(Filter::Bilinear);
+    assert!(between > 30 && faded > 30, "{between} {faded}");
+}
+
+#[test]
 fn tone_and_flash_match_the_cpu_exactly() {
     let Some(mut gpu) = renderer() else { return };
     let texture = patterned_binary(32, 20, 2);

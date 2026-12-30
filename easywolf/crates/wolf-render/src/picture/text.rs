@@ -1,7 +1,6 @@
 //! Text pictures: layout, the built-in font and inline icons.
 
 use super::*;
-use crate::font_engine::MAX_BORDER_WIDTH;
 use crate::scratch;
 
 /// The loaded images of texts' icons (`\i[n]`) and images (`\img[path]`).
@@ -314,7 +313,7 @@ fn overhang_bound(laid_out: TextView<'_>, fonts: &FontEngine) -> u32 {
         .map(|glyph| u32::from(glyph.style.border_width))
         .max()
         .unwrap_or(0)
-        .min(u32::from(MAX_BORDER_WIDTH));
+        .min(u32::from(fonts.max_border_width()));
     let shadow = u32::try_from(fonts.shadow_distance()).unwrap_or(1);
     em.saturating_add(border).saturating_add(shadow)
 }

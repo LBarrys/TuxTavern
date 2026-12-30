@@ -587,9 +587,9 @@ fn draw_picture_filtered(
             let size = (*width, *height);
             draw_window_picture(dest, &placed, file, size, (textures, caches.picture_box));
         }
-        PictureSource::Text(text) => {
-            draw_text_picture(dest, &placed, text, (fonts, images), caches)
-        }
+        PictureSource::Text(text) => fonts.on_surface(placed.scale, || {
+            draw_text_picture(dest, &placed, text, (fonts, images), caches);
+        }),
     }
 }
 

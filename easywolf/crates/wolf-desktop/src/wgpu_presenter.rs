@@ -19,7 +19,7 @@ use wolf_host::{
 use wolf_render::FrameBuffer;
 use wolf_render::gpu::GpuRenderer;
 
-use crate::options::{PacingOptions, PresentModeChoice, RendererChoice, TickSource};
+use crate::options::{PacingOptions, PresentModeChoice, RendererChoice, ScaleFilter, TickSource};
 use crate::overlay_pass::OverlayPass;
 use crate::pacing_session::PresentTiming;
 use crate::pipeline_cache::PipelineCacheFile;
@@ -163,6 +163,8 @@ pub struct ScaleLook {
     pub integer: bool,
     /// The frame fills the whole window, whatever its aspect ratio; `integer` is then moot.
     pub stretch: bool,
+    /// The filter goes by the scale ([`Self::resolved`]).
+    pub auto: bool,
 }
 
 impl Default for ScaleLook {
@@ -173,6 +175,7 @@ impl Default for ScaleLook {
             effect: PlayerFilter::Nearest,
             integer: false,
             stretch: false,
+            auto: false,
         }
     }
 }
@@ -217,6 +220,27 @@ impl ScaleLook {
             effect,
             integer: whole,
             stretch: settings.scale_mode == ScaleMode::Stretch && !whole,
+            auto: effect == PlayerFilter::Nearest && options.scale_filter == ScaleFilter::Auto,
+        }
+    }
+
+    /// The look for a `frame` in a `window`: the automatic filter keeps the pixels of a frame
+    /// shown at a whole multiple of its size and smooths any other, as PMJS does.
+    #[must_use]
+    pub fn resolved(self, window: (u32, u32), frame: (u32, u32)) -> Self {
+        let size = display_size(window, frame, self, u32::MAX);
+        let times = size.0 / frame.0.max(1);
+        let whole = size == (frame.0 * times, frame.1 * times);
+        let effect = if self.auto && !whole {
+            PlayerFilter::Linear
+        } else {
+            self.effect
+        };
+        Self {
+            filter: Self::sampler_filter(effect),
+            effect,
+            auto: false,
+            ..self
         }
     }
 }
@@ -260,6 +284,7 @@ impl From<&PacingOptions> for PresenterSettings {
                 },
                 integer: options.integer_scale,
                 stretch: false,
+                auto: options.scale_filter == ScaleFilter::Auto,
             },
             prefer_mailbox: options.tick_source == TickSource::Timer,
             allow_cpu_adapter: options.renderer == RendererChoice::Wgpu,
@@ -2189,7 +2214,10 @@ mod tests {
         // The defaults are the look the presenter always had.
         assert_eq!(
             look(ScaleMode::AspectFit, PlayerFilter::Nearest),
-            ScaleLook::default()
+            ScaleLook {
+                auto: true,
+                ..ScaleLook::default()
+            }
         );
         let whole = look(ScaleMode::IntegerScale, PlayerFilter::Nearest);
         assert!(whole.integer && !whole.stretch);
@@ -2200,6 +2228,61 @@ mod tests {
             wgpu::FilterMode::Linear
         );
         assert_eq!(stretched.filter, wgpu::FilterMode::Nearest);
+    }
+
+    #[test]
+    fn the_automatic_filter_smooths_all_but_whole_multiples() {
+        let look = |scale_filter, filter_mode, window| {
+            let options = PacingOptions {
+                scale_filter,
+                ..PacingOptions::default()
+            };
+            let settings = PlayerSettings {
+                filter_mode,
+                ..PlayerSettings::default()
+            };
+            ScaleLook::of(&options, &settings)
+                .resolved(window, (1024, 576))
+                .effect
+        };
+        let (auto, crisp) = (ScaleFilter::Auto, PlayerFilter::Nearest);
+        let smooth = PlayerFilter::Linear;
+        assert_eq!(look(auto, crisp, (2560, 1440)), smooth);
+        assert_eq!(look(auto, crisp, (1920, 1080)), smooth);
+        assert_eq!(look(auto, crisp, (800, 600)), smooth, "smaller");
+        assert_eq!(look(auto, crisp, (1024, 576)), crisp);
+        assert_eq!(look(auto, crisp, (2048, 1200)), crisp, "2x with margins");
+        // Asked for, a filter stays.
+        assert_eq!(look(ScaleFilter::Nearest, crisp, (1920, 1080)), crisp);
+        assert_eq!(look(ScaleFilter::Linear, crisp, (2048, 1152)), smooth);
+        let sharp = PlayerFilter::SharpBilinear;
+        assert_eq!(look(auto, sharp, (1920, 1080)), sharp);
+    }
+
+    #[test]
+    fn a_frame_drawn_at_the_displays_size_is_not_smoothed_again() {
+        let Some((device, queue)) = headless_device() else {
+            eprintln!("no adapter: skipped");
+            return;
+        };
+        // One column narrower than the target, so it is placed half a pixel in.
+        let mut frame = FrameBuffer::new(TARGET_WIDTH - 1, TARGET_HEIGHT);
+        for (at, pixel) in frame.pixels.iter_mut().enumerate() {
+            let odd = at % (TARGET_WIDTH as usize - 1) % 2 == 1;
+            *pixel = if odd { Color::WHITE } else { Color::BLACK };
+        }
+        let format = TextureFormat::Rgba8Unorm;
+        let look = ScaleLook {
+            filter: wgpu::FilterMode::Linear,
+            effect: PlayerFilter::Linear,
+            ..ScaleLook::default()
+        };
+        let mut display = DisplayPass::new(&device, format, look, None);
+        let shown = render_pass(&device, &queue, &mut display, &frame, format);
+        for x in 1..TARGET_WIDTH - 1 {
+            let red = pixel(&shown, x, 4)[0];
+            assert!(red == 0 || red == 255, "{red} at {x}");
+        }
     }
 
     #[test]

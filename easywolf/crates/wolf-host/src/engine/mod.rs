@@ -152,6 +152,9 @@ pub(crate) fn native_text_scale(width: u32, height: u32) -> u32 {
     }
 }
 const SMALL_GAME_HEIGHT: u32 = 240;
+/// The most [`EngineHost::set_text_output`] enlarges text by: past it the surfaces the windows are
+/// drawn on cost more than the display shows.
+const MAX_TEXT_DETAIL: u32 = 3;
 /// Panorama speeds are in 1/8 pixels per tick.
 const PANORAMA_SPEED_UNITS: f32 = 8.0;
 
@@ -655,6 +658,9 @@ pub struct EngineHost {
     /// "Extend Map" on: the map is then drawn past the game's own frame ([`Self::extended_frame`]).
     /// `None` draws nothing extra.
     extend_aspect: Option<f32>,
+    /// Pictures and windows are smoothed on a frame drawn at the display's resolution
+    /// ([`Self::set_smooth_pictures`]).
+    smooth_pictures: bool,
     /// The map scene drawn for [`Self::extend_aspect`], at the game's resolution; `None` when the
     /// last frame had no use for it.
     extended_scene: Option<FrameBuffer>,
@@ -1157,6 +1163,7 @@ impl EngineHost {
             fog_texture: None,
             framebuffer: FrameBuffer::new(loaded.resolution_width, loaded.resolution_height),
             extend_aspect: None,
+            smooth_pictures: false,
             extended_scene: None,
             extended_output: FrameBuffer::new(0, 0),
             input: InputSnapshot::default(),

@@ -118,8 +118,9 @@ impl EngineHost {
             self.framebuffer.width.saturating_mul(scale),
             self.framebuffer.height.saturating_mul(scale),
         );
-        let (left, top, width, height) =
-            message_window_rect(screen, &message.lines, self.message_origin(), style)?;
+        let (left, top, width, height) = fonts.on_surface(scale, || {
+            message_window_rect(screen, &message.lines, self.message_origin(), style)
+        })?;
         let scale = i32::try_from(scale.max(1)).unwrap_or(1);
         let size = |pixels: u32| i32::try_from(pixels).unwrap_or(i32::MAX) / scale;
         Some((left / scale, top / scale, size(width), size(height)))
@@ -143,17 +144,20 @@ impl EngineHost {
             fonts: &fonts,
             scale,
         };
-        let widths = choice_image_widths(&prompt.images, style);
-        ChoiceLayout::scaled_with_images(
-            &fonts,
-            screen,
-            &prompt.options,
-            (&widths, &prompt.styles),
-            prompt.cursor,
-            self.choice_placement().scaled(scale),
-            scale,
-        )
-        .map(|layout| layout.hit_layout(scale))
+        fonts
+            .on_surface(scale, || {
+                let widths = choice_image_widths(&prompt.images, style);
+                ChoiceLayout::scaled_with_images(
+                    &fonts,
+                    screen,
+                    &prompt.options,
+                    (&widths, &prompt.styles),
+                    prompt.cursor,
+                    self.choice_placement().scaled(scale),
+                    scale,
+                )
+            })
+            .map(|layout| layout.hit_layout(scale))
     }
 
     /// Where the message text starts: system variables 1 and 2.
@@ -414,6 +418,34 @@ impl EngineHost {
             self.frame_generation = self.frame_generation.wrapping_add(1);
         }
         self.ui_scale = scale;
+    }
+
+    /// Draws text as large as a display that shows the game at `output` pixels does (at most
+    /// [`MAX_TEXT_DETAIL`] times Game.exe's size), each glyph where the game's layout has it;
+    /// `None` draws it at Game.exe's size. Pixel fonts (`Game.dat`'s 1-bit and retro modes) keep
+    /// that size.
+    pub fn set_text_output(&mut self, output: Option<(u32, u32)>) {
+        let (width, height) = (self.framebuffer.width, self.framebuffer.height);
+        let native = native_text_scale(width, height);
+        let detail = match (output, self.fonts.borrow().font_mode()) {
+            (Some(output), FontMode::Smooth) => {
+                let across = output.0.div_ceil((width * native).max(1));
+                let down = output.1.div_ceil((height * native).max(1));
+                across.min(down).clamp(1, MAX_TEXT_DETAIL)
+            }
+            _ => 1,
+        };
+        self.fonts.borrow_mut().set_detail(detail);
+        self.set_ui_scale(native * detail);
+    }
+
+    /// Smooths the pictures and windows of a frame drawn at the display's resolution, which are
+    /// otherwise enlarged with crisp pixels as the map is.
+    pub fn set_smooth_pictures(&mut self, on: bool) {
+        if on != self.smooth_pictures {
+            self.smooth_pictures = on;
+            self.frame_generation = self.frame_generation.wrapping_add(1);
+        }
     }
 
     /// Turns "Extend Map" on for a screen of shape `aspect` (width over height), or off with `None`.
@@ -1150,13 +1182,15 @@ impl EngineHost {
             fonts: &fonts,
             scale,
         };
-        choice_cursor_box(
-            surface,
-            (&prompt.options, &prompt.images, &prompt.styles),
-            prompt.cursor,
-            placement,
-            style,
-        )
+        fonts.on_surface(scale, || {
+            choice_cursor_box(
+                surface,
+                (&prompt.options, &prompt.images, &prompt.styles),
+                prompt.cursor,
+                placement,
+                style,
+            )
+        })
     }
 
     /// The message and choice windows and the input box, over the frame
@@ -1258,6 +1292,7 @@ impl EngineHost {
                 );
             }
         };
+        let draw = |target: &mut FrameBuffer| fonts.on_surface(scale, || draw(target));
         let glyphs = if retro {
             fonts.defer_glyphs_into(kept_glyphs, || draw(&mut target))
         } else {

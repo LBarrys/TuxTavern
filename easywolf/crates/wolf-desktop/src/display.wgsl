@@ -72,7 +72,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // only blur what the renderer drew sharp.
     let drawn_at_display = all(abs(extent - source) <= vec2<f32>(0.5));
     var color = vec3<f32>(0.0);
-    if ((mode == 2u || mode == 3u) && !drawn_at_display) {
+    if (drawn_at_display) {
+        let last = vec2<i32>(textureDimensions(fb_texture)) - 1;
+        color = textureLoad(fb_texture, clamp(vec2<i32>(floor(local)), vec2<i32>(0), last), 0).rgb;
+    } else if (mode == 2u || mode == 3u) {
         let smoothed = sharp_uv(uv, source, texel_scale(extent, source));
         color = textureSampleLevel(fb_texture, fb_sampler, smoothed, 0.0).rgb;
     } else {

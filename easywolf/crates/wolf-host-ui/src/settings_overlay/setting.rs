@@ -719,7 +719,7 @@ impl Setting {
                 ScaleMode::Stretch => "Stretch",
             },
             Self::TextureFilter => match settings.filter_mode {
-                FilterMode::Nearest => "Nearest",
+                FilterMode::Nearest => "Auto",
                 FilterMode::SharpBilinear => "Sharp",
                 FilterMode::Linear => "Linear",
                 FilterMode::CrtScanlines => "CRT",

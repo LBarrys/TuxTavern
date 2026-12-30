@@ -721,6 +721,7 @@ fn at_display(
             target.1 as f32 / FRAME.1 as f32,
         ),
         filter: Filter::SharpBilinear,
+        soft: false,
     };
     let mut list = DrawList::new(CLEAR);
     let mut keys = TextureKey::of_texture;
@@ -798,6 +799,7 @@ fn a_panorama_and_a_fog_scroll_in_target_pixels() {
     let transform = SceneTransform {
         scale: (4.0, 4.0),
         filter: Filter::SharpBilinear,
+        soft: false,
     };
     let mut frames = |drift: f32| {
         let mut camera = Camera2D::new(FRAME.0, FRAME.1);

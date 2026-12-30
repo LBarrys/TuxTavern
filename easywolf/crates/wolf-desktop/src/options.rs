@@ -12,7 +12,8 @@
 //! | `--tick-source auto\|timer\|vsync` | `EASYWOLF_TICK_SOURCE` | `auto`     |
 //! | `--timer default\|precise`    | `EASYWOLF_TIMER`          | `default`    |
 //! | `--spin-ms N`                 | `EASYWOLF_SPIN_MS`        | `0` (`1` with `--timer precise`) |
-//! | `--scale-filter nearest\|linear` | `EASYWOLF_SCALE_FILTER` | `nearest`   |
+//! | `--scale-filter auto\|nearest\|linear` | `EASYWOLF_SCALE_FILTER` | `auto` |
+//! | `--sharp-text on\|off`        | `EASYWOLF_SHARP_TEXT`     | `on`         |
 //! | `--integer-scale on\|off`     | `EASYWOLF_INTEGER_SCALE`  | `off`        |
 //! | `--host-locale ja\|en`        | `EASYWOLF_HOST_LOCALE`    | `ja`         |
 //! | `--pacing-log FILE`           | `EASYWOLF_PACING_LOG`     | none         |
@@ -215,14 +216,19 @@ impl TimerMode {
 /// How the game's frame is sampled when it is scaled into the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ScaleFilter {
+    /// Crisp at a whole multiple of the game's size, linear at any other, as PMJS.
     #[default]
+    Auto,
     Nearest,
     Linear,
 }
 
 impl Choice for ScaleFilter {
-    const CHOICES: &'static [(&'static str, Self)] =
-        &[("nearest", Self::Nearest), ("linear", Self::Linear)];
+    const CHOICES: &'static [(&'static str, Self)] = &[
+        ("auto", Self::Auto),
+        ("nearest", Self::Nearest),
+        ("linear", Self::Linear),
+    ];
 }
 
 impl ScaleFilter {
@@ -232,7 +238,7 @@ impl ScaleFilter {
 
     pub fn to_wgpu(self) -> wgpu::FilterMode {
         match self {
-            Self::Nearest => wgpu::FilterMode::Nearest,
+            Self::Auto | Self::Nearest => wgpu::FilterMode::Nearest,
             Self::Linear => wgpu::FilterMode::Linear,
         }
     }
@@ -325,6 +331,8 @@ pub struct PacingOptions {
     pub scale_filter: ScaleFilter,
     /// Scale the game by whole factors only.
     pub integer_scale: bool,
+    /// Text is drawn at the display's resolution instead of the game's.
+    pub sharp_text: bool,
     /// Where the per-frame CSV goes.
     pub pacing_log: Option<PathBuf>,
     /// `--host-locale`: the Windows host the engine stands for ([`wolf_core::HostLocale`]).
@@ -343,6 +351,7 @@ impl Default for PacingOptions {
             spin_ms: None,
             scale_filter: ScaleFilter::default(),
             integer_scale: false,
+            sharp_text: true,
             pacing_log: None,
             host_locale: wolf_core::HostLocale::default(),
         }
@@ -596,8 +605,17 @@ const SPIN_MS: Flag = Flag {
 const SCALE_FILTER: Flag = Flag {
     name: "--scale-filter",
     env: "EASYWOLF_SCALE_FILTER",
-    value: "nearest|linear",
-    help: "How the game's frame is sampled when scaled into the window. Default nearest.",
+    value: "auto|nearest|linear",
+    help: "How the game's pictures and windows are enlarged: auto (default) keeps their pixels at a \
+           whole multiple of the game's size and smooths them at any other, nearest never smooths \
+           and linear always does. The filter chosen in the settings (F2) comes first.",
+};
+const SHARP_TEXT: Flag = Flag {
+    name: "--sharp-text",
+    env: "EASYWOLF_SHARP_TEXT",
+    value: "on|off",
+    help: "on (default) draws text at the window's resolution, where the game has it; off draws it at \
+           the game's and enlarges it. Pixel fonts are always enlarged.",
 };
 const INTEGER_SCALE: Flag = Flag {
     name: "--integer-scale",
@@ -725,6 +743,7 @@ const FLAGS: &[&Flag] = &[
     &SPIN_MS,
     &SCALE_FILTER,
     &INTEGER_SCALE,
+    &SHARP_TEXT,
     &HOST_LOCALE,
     &TARGETS,
     &OUT,
@@ -1003,6 +1022,8 @@ fn pacing_options(lookup: &Lookup<'_>) -> Result<PacingOptions, String> {
         scale_filter: choice(lookup.get(&SCALE_FILTER))?.unwrap_or(defaults.scale_filter),
         integer_scale: choice::<OnOff>(lookup.get(&INTEGER_SCALE))?
             .map_or(defaults.integer_scale, |switch| switch == OnOff::On),
+        sharp_text: choice::<OnOff>(lookup.get(&SHARP_TEXT))?
+            .map_or(defaults.sharp_text, |switch| switch == OnOff::On),
         pacing_log: lookup.get(&PACING_LOG).map(|(_, path)| PathBuf::from(path)),
         host_locale: choice(lookup.get(&HOST_LOCALE))?.unwrap_or(defaults.host_locale),
     })
@@ -1119,8 +1140,10 @@ mod tests {
         assert_eq!(options.timer_mode(), TimerMode::Default);
         assert_eq!(options.spin(), Duration::ZERO);
         assert!(options.auto_sharpens_timer());
-        assert_eq!(options.scale_filter, ScaleFilter::Nearest);
+        assert_eq!(options.scale_filter, ScaleFilter::Auto);
         assert!(!options.integer_scale);
+        assert!(options.sharp_text);
+        assert!(!pacing(&["--sharp-text", "off"]).sharp_text);
         assert_eq!(options.host_locale, wolf_core::HostLocale::Japanese);
         assert_eq!(options.pacing_log, None);
     }
@@ -1377,7 +1400,7 @@ mod tests {
         assert_eq!(
             PacingOptions::default().summary(),
             "renderer=auto present-mode=auto-vsync frame-latency=1 tick-source=auto \
-             timer=auto spin=auto scale-filter=nearest integer-scale=off gpu-power=low host-locale=ja pacing-log=none"
+             timer=auto spin=auto scale-filter=auto integer-scale=off gpu-power=low host-locale=ja pacing-log=none"
         );
         let options = pacing(&[
             "--renderer",
@@ -1539,6 +1562,7 @@ mod tests {
                 ("EASYWOLF_SPIN_MS", "2"),
                 ("EASYWOLF_SCALE_FILTER", "linear"),
                 ("EASYWOLF_INTEGER_SCALE", "on"),
+                ("EASYWOLF_SHARP_TEXT", "off"),
                 ("EASYWOLF_HOST_LOCALE", "en"),
                 ("EASYWOLF_PACING_LOG", "run.csv"),
                 ("EASYWOLF_RENDERER", "software"),
@@ -1560,6 +1584,7 @@ mod tests {
                 spin_ms: Some(2),
                 scale_filter: ScaleFilter::Linear,
                 integer_scale: true,
+                sharp_text: false,
                 pacing_log: Some(PathBuf::from("run.csv")),
                 host_locale: wolf_core::HostLocale::English,
             }

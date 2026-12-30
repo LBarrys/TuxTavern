@@ -127,6 +127,7 @@ impl DisplayFrame {
             scale,
             shift: (self.drift.scroll.0 * factor, self.drift.scroll.1 * factor),
             smooth: true,
+            soft: self.transform.soft,
         }
     }
 }
@@ -652,6 +653,7 @@ impl EngineHost {
             transform: SceneTransform {
                 scale,
                 filter: Filter::SharpBilinear,
+                soft: self.smooth_pictures,
             },
             drift,
         })
@@ -1672,6 +1674,49 @@ mod tests {
     fn cpu_frames(host: &mut EngineHost) -> (FrameBuffer, FrameBuffer) {
         host.sync_cpu_frame();
         (host.shown_frame().clone(), host.framebuffer.clone())
+    }
+
+    #[test]
+    fn text_and_pictures_follow_the_displays_size() {
+        let Some(mut host) = host() else { return };
+        let game = host.resolution();
+        let native = crate::engine::native_text_scale(game.0, game.1);
+        for (times, detail) in [(1, 1), (2, 2), (3, 3), (9, 3)] {
+            let output = (game.0 * native * times, game.1 * native * times);
+            host.set_text_output(Some(output));
+            assert_eq!(host.ui_scale, native * detail, "{times}x");
+        }
+        host.set_text_output(Some((game.0 * native * 3 / 2, game.1 * native * 3 / 2)));
+        assert_eq!(host.ui_scale, native * 2, "rounded up");
+        host.fonts.borrow_mut().set_font_mode(FontMode::OneBit);
+        host.set_text_output(Some((game.0 * 8, game.1 * 8)));
+        assert_eq!(host.ui_scale, native, "a pixel font keeps the game's size");
+        host.fonts.borrow_mut().set_font_mode(FontMode::Smooth);
+        host.set_text_output(None);
+        assert_eq!(host.ui_scale, native);
+
+        // A black and white picture has no other shade until it is smoothed.
+        let pixels = (0..24 * 24)
+            .map(|at| {
+                if at % 2 == 0 {
+                    Color::BLACK
+                } else {
+                    Color::WHITE
+                }
+            })
+            .collect();
+        let picture = Texture::from_rgba(24, 24, pixels).unwrap();
+        host.picture_textures.insert("a.png".to_owned(), picture);
+        show_file(&mut host, 1, "a.png", 10);
+        let target = (game.0 * 2, game.1 * 2);
+        let mut shades = |smooth| {
+            host.set_smooth_pictures(smooth);
+            host.render_frame_at(1.0, Duration::ZERO, Some(target));
+            let grey = |c: &&Color| c.r == c.g && c.g == c.b && c.r > 50 && c.r < 200;
+            gpu_pixels(&host).pixels.iter().filter(grey).count()
+        };
+        let crisp = shades(false);
+        assert!(shades(true) > crisp + 500);
     }
 
     #[test]

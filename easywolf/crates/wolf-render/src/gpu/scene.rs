@@ -35,6 +35,8 @@ pub struct SceneTransform {
     pub scale: (f32, f32),
     /// How the map and its characters are sampled.
     pub filter: Filter,
+    /// Whether what [`Self::placement`] places is smoothed ([`QuadPlacement::soft`]).
+    pub soft: bool,
 }
 
 impl SceneTransform {
@@ -49,6 +51,7 @@ impl SceneTransform {
                 self.filter,
                 Filter::SharpBilinear | Filter::SharpBilinearToned
             ),
+            soft: self.soft,
         }
     }
 }

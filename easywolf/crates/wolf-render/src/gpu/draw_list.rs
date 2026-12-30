@@ -230,6 +230,9 @@ pub struct QuadPlacement {
     /// Whether quads that read the nearest texel read [`Filter::SharpBilinear`] instead, so that
     /// a fractional scale draws every texel as wide as its neighbors.
     pub smooth: bool,
+    /// Whether they read [`Filter::Bilinear`] instead of either, rotated ones included: pictures
+    /// and windows are smoothed as PMJS and NW.js smooth a frame, the map is not.
+    pub soft: bool,
 }
 
 /// `value` on the grid of 1/256 of a pixel. Both the difference of two such positions and its sum
@@ -280,6 +283,8 @@ impl QuadPlacement {
             }
         };
         let filter = match quad.filter {
+            Filter::Nearest if self.soft && quad.band.is_some() => Filter::BilinearToned,
+            Filter::Nearest if self.soft => Filter::Bilinear,
             Filter::Nearest if self.smooth && quad.band.is_some() => Filter::SharpBilinearToned,
             Filter::Nearest if self.smooth => Filter::SharpBilinear,
             other => other,
@@ -321,7 +326,7 @@ pub struct Quad {
     pub cell: Rect,
     /// Where it lands.
     pub shape: Shape,
-    /// How axis quads are sampled (affine quads always take the nearest texel).
+    /// How the quad is sampled (affine quads know [`Filter::Bilinear`] and the nearest texel).
     pub filter: Filter,
     /// How its texels reach the target.
     pub paint: Paint,
@@ -457,6 +462,7 @@ impl<'a> DrawList<'a> {
             QuadPlacement {
                 shift,
                 smooth: placement.smooth && !nearest && !(exact && shift == (0.0, 0.0)),
+                soft: placement.soft && !nearest,
                 ..placement
             }
         });
@@ -943,6 +949,10 @@ pub fn instance(
         }
         Shape::Affine { corners, clip } => {
             bits |= flag::AFFINE | if clip { flag::CLIP_UV } else { 0 };
+            bits |= match quad.filter {
+                Filter::Bilinear => flag::BILINEAR,
+                _ => 0,
+            };
             let [tl, tr, bl, br] = corners;
             ([tl.0, tl.1, tr.0, tr.1], [bl.0, bl.1, br.0, br.1], [0; 4])
         }
@@ -1190,7 +1200,7 @@ mod tests {
             clip: true,
         };
         let i = instance(&q, ((0, 0), (4, 4)), 0, false);
-        assert_eq!(i.flags[0], flag::AFFINE | flag::CLIP_UV);
+        assert_eq!(i.flags[0], flag::AFFINE | flag::CLIP_UV | flag::BILINEAR);
         assert_eq!(i.corners_top, [0.0, 1.0, 2.0, 3.0]);
         assert_eq!(i.corners_bottom, [4.0, 5.0, 6.0, 7.0]);
     }
@@ -1464,6 +1474,7 @@ mod tests {
             scale: (2.5, 3.0),
             shift: (-0.3, 0.0),
             smooth: true,
+            soft: false,
         };
         let mut list = DrawList::new(Color::BLACK);
         list.placed(Some(placement), |list| {
@@ -1495,5 +1506,38 @@ mod tests {
         };
         assert_eq!(first.0 + size.0, second.0);
         assert_eq!((first.1, size.1), (3.0, 12.0));
+    }
+
+    #[test]
+    fn soft_placement_smooths_all_but_a_picture_that_asks_for_its_pixels() {
+        let placement = QuadPlacement {
+            scale: (2.5, 2.5),
+            shift: (0.0, 0.0),
+            smooth: true,
+            soft: true,
+        };
+        let mut list = DrawList::new(Color::BLACK);
+        list.placed(Some(placement), |list| {
+            for nearest in [false, true] {
+                list.place_picture(false, nearest, true);
+                list.blit(TexRef(0), Rect::new(0, 0, 4, 4), (0, 0), Paint::PLAIN);
+                let mut turned = quad(0, BlendMode::Normal);
+                turned.shape = Shape::Affine {
+                    corners: [(0.0, 2.0), (2.0, 0.0), (2.0, 4.0), (4.0, 2.0)],
+                    clip: true,
+                };
+                list.push(turned);
+            }
+        });
+        let filters: Vec<Filter> = list
+            .commands()
+            .iter()
+            .filter_map(|command| match command {
+                Command::Quad(quad) => Some(quad.filter),
+                Command::Effect(_) => None,
+            })
+            .collect();
+        let (soft, crisp) = (Filter::Bilinear, Filter::Nearest);
+        assert_eq!(filters, [soft, soft, crisp, crisp]);
     }
 }

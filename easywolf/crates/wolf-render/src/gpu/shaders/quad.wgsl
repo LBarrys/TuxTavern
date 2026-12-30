@@ -279,8 +279,31 @@ fn affine_texel(input: VertexOut) -> vec4<u32> {
     if (input.flags.x & CLIP_UV) != 0u && outside {
         return vec4<u32>(0u);
     }
-    let local = clamp(vec2<i32>(floor(uv)), vec2<i32>(0), vec2<i32>(input.cell.zw) - 1);
-    return fetch(input, vec2<u32>(local));
+    let last = vec2<i32>(input.cell.zw) - 1;
+    if (input.flags.x & BILINEAR) != 0u {
+        let q = uv - vec2<f32>(0.5, 0.5);
+        let base = floor(q);
+        let i0 = vec2<i32>(base);
+        let i1 = i0 + 1;
+        return mix_bilinear(
+            affine_tap(input, vec2<i32>(i0.x, i0.y), last),
+            affine_tap(input, vec2<i32>(i1.x, i0.y), last),
+            affine_tap(input, vec2<i32>(i0.x, i1.y), last),
+            affine_tap(input, vec2<i32>(i1.x, i1.y), last),
+            vec2<u32>(round((q - base) * 256.0)),
+        );
+    }
+    return fetch(input, vec2<u32>(clamp(vec2<i32>(floor(uv)), vec2<i32>(0), last)));
+}
+
+// A smoothed affine quad's tap: past the cell, nothing where the quad is clipped to it, so a
+// turned picture's edge fades instead of stepping, else the cell's own edge.
+fn affine_tap(input: VertexOut, local: vec2<i32>, last: vec2<i32>) -> vec4<u32> {
+    let inside = clamp(local, vec2<i32>(0), last);
+    if (input.flags.x & CLIP_UV) != 0u && any(inside != local) {
+        return vec4<u32>(0u);
+    }
+    return fetch(input, vec2<u32>(inside));
 }
 
 // The CPU's with_opacity: `(a * opacity + 127) / 255` by shift-multiply.

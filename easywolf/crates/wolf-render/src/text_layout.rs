@@ -224,6 +224,35 @@ pub struct TextLayout {
 }
 
 impl TextLayout {
+    /// The layout `by` times larger, everything in its place.
+    fn enlarged(mut self, by: i32) -> Self {
+        let times = |value: &mut i32| *value = value.saturating_mul(by);
+        let wide = |value: &mut u32| *value = value.saturating_mul(by.unsigned_abs());
+        for glyph in &mut self.glyphs {
+            [&mut glyph.x, &mut glyph.y, &mut glyph.size]
+                .into_iter()
+                .for_each(times);
+            let border = i32::from(glyph.style.border_width).saturating_mul(by);
+            glyph.style.border_width = u8::try_from(border).unwrap_or(u8::MAX);
+        }
+        for image in &mut self.images {
+            [&mut image.x, &mut image.y].into_iter().for_each(times);
+            [&mut image.width, &mut image.height]
+                .into_iter()
+                .for_each(wide);
+        }
+        for ruby in &mut self.rubies {
+            [&mut ruby.x, &mut ruby.y, &mut ruby.size]
+                .into_iter()
+                .for_each(times);
+            ruby.offsets.iter_mut().for_each(times);
+        }
+        [&mut self.width, &mut self.height]
+            .into_iter()
+            .for_each(wide);
+        self
+    }
+
     /// The glyphs and images a message's typewriter shows (`None`: all of
     /// them): the first `reveal.chars` characters and the images of the
     /// first `reveal.images` image spans.
@@ -392,6 +421,15 @@ pub fn layout_with_images_scaled(
     scale: u32,
 ) -> TextLayout {
     let scale = i32::try_from(scale.max(1)).unwrap_or(i32::MAX);
+    let detail = fonts.drawn_detail();
+    if detail > 1 {
+        let scale = (scale / detail).max(1);
+        return fonts
+            .at_game_size(|| {
+                fonts.with_layout_scale(scale, || layout_at_scale(fonts, text, image_size, scale))
+            })
+            .enlarged(detail);
+    }
     fonts.with_layout_scale(scale, || layout_at_scale(fonts, text, image_size, scale))
 }
 
@@ -1159,6 +1197,36 @@ mod tests {
         // A tag at the start of a line still aligns the whole line.
         let text = laid_out("<C>ab\nabcd");
         assert_eq!(positions(&text)[..2], [('a', 8, 0), ('b', 16, 0)]);
+    }
+
+    #[test]
+    fn enlarged_text_keeps_every_place_of_the_games_layout() {
+        let raw = "\\E\\-[1]gi m\\f[13]im\n<C>mi\\r[mm,iii]";
+        for native in [1u32, 2] {
+            let mut fonts = FontEngine::new().with_resolution_multiplier(native);
+            fonts
+                .load_font_bytes(0, &crate::test_font::synthetic_font("Test"))
+                .unwrap();
+            fonts.set_shadow_variable(2);
+            let layout = |fonts: &FontEngine, scale| {
+                let text = expand(raw, |_, _| None);
+                fonts.on_surface(scale, || {
+                    let width = fonts.text_width(0, "gim", 13 * scale.cast_signed());
+                    let drawn = layout_with_images_scaled(fonts, &text, |_| None, scale);
+                    (drawn, width, fonts.shadow_distance())
+                })
+            };
+            let (game, width, shadow) = layout(&fonts, native);
+            let plain = layout(&fonts, native * 3).0;
+            fonts.set_detail(3);
+            let (large, large_width, large_shadow) = layout(&fonts, native * 3);
+            assert_eq!(large, game.clone().enlarged(3), "{native}");
+            assert_ne!(large, plain, "the larger font's own advances differ");
+            assert_eq!((large_width, large_shadow), (width * 3, shadow * 3));
+            assert_eq!(large.glyphs[0].style.border_width, 3);
+            // Text on a surface of the game's size is the game's.
+            assert_eq!(layout(&fonts, native).0, game);
+        }
     }
 
     #[test]

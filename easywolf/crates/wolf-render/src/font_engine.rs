@@ -254,6 +254,10 @@ pub struct FontEngine {
     /// System variable 157 "Letter Spacing", taken off every character's advance in
     /// units of half the draw multiplier ([`Self::set_default_letter_spacing`]).
     letter_spacing_units: i32,
+    /// How many times larger than the game's own size text is drawn ([`Self::set_detail`]), and
+    /// that number while a surface of that size is drawn on, else 1 ([`Self::on_surface`]).
+    detail: u32,
+    drawn_detail: Cell<i32>,
     strike_cache: RefCell<HashMap<GlyphKey, Option<Arc<StrikeRaster>>>>,
     /// Whether outlines are hinted before they are filled ([`Self::set_hinting`]).
     hinting: Hinting,
@@ -410,7 +414,50 @@ impl FontEngine {
             strike_cache: RefCell::new(HashMap::new()),
             hinting: Hinting::None,
             resolution_multiplier: 1,
+            detail: 1,
+            drawn_detail: Cell::new(1),
         }
+    }
+
+    /// Draws text `detail` times larger than the game does, for a display that shows the game
+    /// larger: on a surface [`Self::resolution_multiplier`] x `detail` times the logical screen
+    /// ([`Self::on_surface`]) the glyphs are drawn at that size, each where the game's own
+    /// layout has it.
+    pub fn set_detail(&mut self, detail: u32) {
+        let detail = detail.max(1);
+        if self.detail != detail {
+            self.detail = detail;
+            self.touch();
+        }
+    }
+
+    /// Runs `draw`, which lays out and draws text on a surface `scale` times the logical screen.
+    pub fn on_surface<R>(&self, scale: u32, draw: impl FnOnce() -> R) -> R {
+        let enlarged = scale == self.detail.saturating_mul(self.resolution_multiplier);
+        self.with_drawn_detail(if enlarged { to_i32(self.detail) } else { 1 }, draw)
+    }
+
+    /// Runs `measure` at the game's own text size.
+    pub(crate) fn at_game_size<R>(&self, measure: impl FnOnce() -> R) -> R {
+        self.with_drawn_detail(1, measure)
+    }
+
+    fn with_drawn_detail<R>(&self, detail: i32, run: impl FnOnce() -> R) -> R {
+        let before = self.drawn_detail.replace(detail);
+        let result = run();
+        self.drawn_detail.set(before);
+        result
+    }
+
+    /// How many times larger than the game's the text drawn now is.
+    pub(crate) fn drawn_detail(&self) -> i32 {
+        self.drawn_detail.get()
+    }
+
+    /// The widest border drawn now: [`MAX_BORDER_WIDTH`] of the game's pixels.
+    pub(crate) fn max_border_width(&self) -> u8 {
+        u8::try_from(i32::from(MAX_BORDER_WIDTH).saturating_mul(self.drawn_detail()))
+            .unwrap_or(u8::MAX)
     }
 
     /// The engine with native text scale `multiplier` ([`Self::set_resolution_multiplier`]).
@@ -921,7 +968,7 @@ impl FontEngine {
         let (width, color, shift) = match (pass, paint.shadow, paint.border) {
             (0, Some(color), _) => (0, alpha(color, paint), distance),
             (1, _, Some((width, color))) if width > 0 => {
-                (width.min(MAX_BORDER_WIDTH), alpha(color, paint), 0)
+                (width.min(self.max_border_width()), alpha(color, paint), 0)
             }
             (2, ..) => (0, paint.color, 0),
             _ => return,
@@ -1144,7 +1191,7 @@ impl FontEngine {
     /// How far a shadow is offset down and right, whichever way it was
     /// asked for: system variable 21, at least 1 (`\sh+`).
     pub fn shadow_distance(&self) -> i32 {
-        self.shadow.max(1)
+        self.shadow.max(1).saturating_mul(self.drawn_detail())
     }
 
     /// The smallest font size text is laid out at: the vector fonts go down
@@ -1205,6 +1252,12 @@ impl FontEngine {
     /// 4) or `.6875` (`N` = 8) rounds down. `N` is the
     /// factor of the default font type, [`FontEngine::supersample`].
     pub fn advance(&self, slot: usize, c: char, size: i32) -> i32 {
+        let detail = self.drawn_detail();
+        if detail > 1 {
+            // The game's own advance, enlarged: the larger glyph's would move what follows it.
+            let advance = self.at_game_size(|| self.advance(slot, c, size / detail));
+            return advance.saturating_mul(detail);
+        }
         match self.face(slot, c) {
             Some((used, face)) => {
                 if let (Some(strike), PictureText::Strike { extra, .. }) = (
@@ -1365,7 +1418,7 @@ impl FontEngine {
                 (
                     paint
                         .border
-                        .map_or(0, |(width, _)| width.min(MAX_BORDER_WIDTH)),
+                        .map_or(0, |(width, _)| width.min(self.max_border_width())),
                     paint.smooth,
                     Place::PLAIN,
                 ),
@@ -1375,7 +1428,7 @@ impl FontEngine {
         if let Some((width, color)) = paint.border
             && width > 0
         {
-            let width = width.min(MAX_BORDER_WIDTH);
+            let width = width.min(self.max_border_width());
             self.draw_pass(
                 dest,
                 at,

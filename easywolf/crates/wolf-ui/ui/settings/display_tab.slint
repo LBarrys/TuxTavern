@@ -76,15 +76,15 @@ export component DisplayTab inherits Page {
                 focused: root.focused-row == 2;
                 avail: root.row-width;
                 label: "Texture Filter";
-                badge: ["Crisp Pixel", "Sharp Pixel", "Smooth", "CRT Arcade", "Handheld LCD"][root.texture-filter];
+                badge: ["Automatic", "Sharp Pixel", "Smooth", "CRT Arcade", "Handheld LCD"][root.texture-filter];
                 caption: [
-                    "Exact, hard-edged pixels at any scale.",
+                    "Exact pixels at whole multiples of the game's size, smoothed pictures at any other.",
                     "Crisp pixel interiors with only the seams between pixels smoothed.",
-                    "Smooth bilinear blending between pixels.",
+                    "Smooth pictures and windows; the map keeps its pixels.",
                     "Scanlines, phosphor tint and a soft vignette, like an arcade monitor.",
                     "A fine pixel grid and warm response, like a handheld's LCD.",
                 ][root.texture-filter];
-                options: ["Nearest", "Sharp", "Smooth", "CRT", "LCD"];
+                options: ["Auto", "Sharp", "Smooth", "CRT", "LCD"];
                 current-index <=> root.texture-filter;
             }
         }

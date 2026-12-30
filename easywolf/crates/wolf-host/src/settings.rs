@@ -244,12 +244,13 @@ text_enum!(ScaleMode {
 /// How the scaled game screen is sampled, and the retro effect drawn over it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FilterMode {
-    /// Crisp pixels.
+    /// Automatic: crisp pixels at a whole multiple of the game's size, [`Self::Linear`]'s
+    /// smoothing at any other (unless the command line says otherwise).
     #[default]
     Nearest,
     /// Pixels kept crisp inside, with only the seams between them smoothed.
     SharpBilinear,
-    /// Bilinear smoothing.
+    /// Bilinear smoothing of the pictures and windows; the map keeps its pixels, sharp.
     Linear,
     /// Crisp pixels under the scanlines and the curved glass of an arcade monitor.
     CrtScanlines,

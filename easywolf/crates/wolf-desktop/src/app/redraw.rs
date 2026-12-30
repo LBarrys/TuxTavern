@@ -2,6 +2,7 @@
 //! it), the overlay, the present (left out while it would change nothing) and the pacing
 //! figures; and what asks for the frames a fast display shows between two ticks.
 
+use wolf_host::FilterMode;
 use wolf_render::Camera2D;
 
 use super::present_gate::PresentState;
@@ -225,6 +226,15 @@ impl DesktopApp {
         self.presenter.as_ref()?.target_display_size(scene)
     }
 
+    /// How the frame is scaled into the window as it is now.
+    fn look(&self) -> ScaleLook {
+        let look = ScaleLook::of(&self.options, self.session.settings());
+        self.presenter.as_ref().map_or(look, |presenter| {
+            let size = presenter.window().inner_size();
+            look.resolved((size.width, size.height), self.host.scene_size())
+        })
+    }
+
     /// Draws the game's frame; `None` when it was not drawn. The settings stand the game
     /// still: the frame shown is the one it froze on, drawn once, not again at every frame
     /// of a drag on the modal.
@@ -232,12 +242,16 @@ impl DesktopApp {
         // The developer pause stands the game still too: a frame step changes the frame
         // generation, which draws the stepped frame once.
         let frozen = self.session.freezes_game() || self.debug_paused || self.runtime.paused();
+        let output_size = self.output_size();
+        self.host
+            .set_smooth_pictures(self.look().effect == FilterMode::Linear);
+        self.host
+            .set_text_output(output_size.filter(|_| self.options.sharp_text));
         let draw = !frozen || self.frozen_at != Some(self.host.frame_generation());
         let mut rendered = None;
         if draw {
             let began = Instant::now();
             let (alpha, render_dt) = self.frame_timing(began);
-            let output_size = self.output_size();
             self.host.render_frame_at(alpha, render_dt, output_size);
             let elapsed = began.elapsed();
             self.host.record_draw(elapsed);
@@ -251,10 +265,10 @@ impl DesktopApp {
     /// took to draw this redraw, when it was drawn, and `locked` whether the ticks follow
     /// the display.
     fn present_frame(&mut self, rendered: Option<Duration>, locked: bool) {
+        let look = self.look();
         let Some(presenter) = &mut self.presenter else {
             return;
         };
-        let look = ScaleLook::of(&self.options, self.session.settings());
         let vsync = self.session.settings().vsync_mode;
         presenter.set_look(look);
         presenter.set_vsync(vsync);

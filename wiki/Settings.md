@@ -81,7 +81,8 @@ F2 in the game opens its settings; these are for what must be set before it star
 |---|---|
 | `EASYWOLF_RENDERER` | `auto` (default), `wgpu` (GPU only) or `software` |
 | `EASYWOLF_GPU_POWER` | With two GPUs: `low` (default, integrated) or `high` |
-| `EASYWOLF_SCALE_FILTER` | `nearest` (default) or `linear` |
+| `EASYWOLF_SCALE_FILTER` | How pictures and windows are enlarged: `auto` (default) keeps sharp pixels at whole multiples of the game's size and smooths them at any other, as PMJS; `nearest` never smooths; `linear` always does. The map keeps its pixels. A filter chosen in F2 (Display, Texture Filter) comes first |
+| `EASYWOLF_SHARP_TEXT` | `on` (default): text is drawn at the window's resolution. `off`: at the game's, then enlarged (a little less CPU and about 40 MB less memory) |
 | `EASYWOLF_INTEGER_SCALE` | `on`: whole multiples only, sharp pixels |
 | `EASYWOLF_PRESENT_MODE` | `auto-vsync` (default), `mailbox`, `immediate`, ... |
 | `EASYWOLF_HOST_LOCALE` | The Windows language the game sees: `ja` (default) or `en` |
