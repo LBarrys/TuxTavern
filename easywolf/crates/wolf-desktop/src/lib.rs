@@ -383,7 +383,11 @@ pub fn run(
         Some(mut event_loop) => event_loop.run_app_on_demand(&mut app)?,
         None => event_loop()?.run_app(&mut app)?,
     }
-    Ok(())
+    // A game the engine stopped on its own closes with the reason.
+    match app.halted_by() {
+        Some(refusal) => Err(refusal_message(refusal).into()),
+        None => Ok(()),
+    }
 }
 
 /// The player's settings of the game of `profile`: the file they are kept in and the session that
@@ -556,8 +560,7 @@ fn attach_saves_and_fonts(
             } else {
                 println!("  Saves:       none (no writable folder; the game runs unsaved)");
             }
-            host.add_game_fonts(archive.fonts.iter().cloned());
-            host.use_system_fonts();
+            host.add_fonts_of_game_and_system(archive.fonts.iter().cloned());
         }
         None => wolf_host::library::load_game_fonts(host, data_dir),
     }

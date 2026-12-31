@@ -39,7 +39,7 @@ mod substitute;
 use cache::GlyphCache;
 pub use deferred::FontReader;
 use deferred::{Deferred, Shared};
-use raster::Raster;
+use raster::{Raster, blended_rows};
 
 /// Fonts `Game.dat` names: the primary font and three sub-fonts.
 pub const FONT_SLOTS: usize = 4;
@@ -111,7 +111,7 @@ fn dilation_in(table: &[f32; 10], thickness: i32) -> f32 {
 /// Which font drew a glyph, which character, how large, the radius it
 /// is grown by (0: the glyph itself), and how far it is drawn below the pixel grid, in
 /// supersampled pixels.
-type GlyphKey = (usize, char, i32, u8, u8);
+type GlyphKey = (usize, char, i32, u8, u8, bool);
 
 /// How a glyph is painted: its face, the border under it
 /// (`\E`, `\wE`, `\cE`), the drop shadow under that (`\sh+`, `\cS`), and
@@ -274,6 +274,8 @@ pub struct FontEngine {
     space_advance_half_round: bool,
     /// `\ay[n]` resets the line's height so far (a rule of the game's editor version).
     ay_resets_line_height: bool,
+    /// Set by [`Self::set_pen_y_records_before_move`].
+    pub(crate) pen_y_records_before_move: bool,
     /// Whether a line holding nothing takes no line spacing
     /// ([`Self::set_empty_line_skips_spacing`]).
     empty_line_skips_spacing: bool,
@@ -404,6 +406,7 @@ impl FontEngine {
             bordered_space_zero: false,
             space_advance_half_round: false,
             ay_resets_line_height: true,
+            pen_y_records_before_move: false,
             empty_line_skips_spacing: true,
             code_page_slots: [false; FONT_SLOTS],
             deferred: RefCell::new(None),
@@ -776,6 +779,11 @@ impl FontEngine {
         self.ay_resets_line_height
     }
 
+    /// Sets whether `\ay[n]` and `\my[n]` record the line before moving the pen; off by default.
+    pub fn set_pen_y_records_before_move(&mut self, on: bool) {
+        self.pen_y_records_before_move = on;
+    }
+
     /// Sets whether a line with no character, image or pen move takes no line spacing, as
     /// data before Ver 3.66 lays it out.
     pub fn set_empty_line_skips_spacing(&mut self, on: bool) {
@@ -1008,7 +1016,7 @@ impl FontEngine {
         c: char,
         size: i32,
     ) -> Option<Arc<StrikeRaster>> {
-        let key = (used, c, size, 0, 0);
+        let key = (used, c, size, 0, 0, false);
         if let Some(found) = self.strike_cache.borrow().get(&key) {
             return found.clone();
         }
@@ -1511,7 +1519,7 @@ impl FontEngine {
                 &grown
             }
             None => {
-                outline = self.raster(used, face, c, size, (grow, drop));
+                outline = self.raster(used, face, c, size, (grow, drop, smooth));
                 &outline
             }
         };
@@ -1560,19 +1568,22 @@ impl FontEngine {
         }
     }
 
-    /// `c` rasterized at `size` by font `used`, grown by `grow` pixels and drawn `drop`
-    /// supersampled pixels below the pixel grid, kept for the next frame.
+    /// `c` rasterized at `size` by font `used`, grown by `grow` pixels (as smoothed text grows
+    /// when `smooth`) and drawn `drop` supersampled pixels below the pixel grid, kept for the
+    /// next frame.
     fn raster(
         &self,
         used: usize,
         face: &FontFace,
         c: char,
         size: i32,
-        (grow, drop): (u8, u8),
+        (grow, drop, smooth): (u8, u8, bool),
     ) -> Arc<Raster> {
-        self.cache
-            .borrow_mut()
-            .get_or_insert_with((used, c, size, grow, drop), || {
+        // The offsets are Game.exe's own pixels; enlarged text keeps the round outline.
+        let blended = blended_rows(grow).filter(|_| smooth && self.drawn_detail() == 1);
+        self.cache.borrow_mut().get_or_insert_with(
+            (used, c, size, grow, drop, blended.is_some()),
+            || {
                 // A linked face is drawn as large as it is measured ([`GDI_LINK_SCALE`]).
                 let em = self.em_px(used, size);
                 let bold = self.synthetic_bold(used, face);
@@ -1580,7 +1591,8 @@ impl FontEngine {
                     self.emboldened_truetype(face, c, em, drop)
                 } else {
                     let drop = f32::from(drop) / px(self.supersample());
-                    Raster::new(face.rasterize_dropped(c, em, self.hinting, drop))
+                    let n = self.supersample();
+                    Raster::new(face.rasterize_placed(c, em, self.hinting, drop, n))
                 };
                 let dilation = self.thickness_dilation();
                 if dilation > 0.0 && plain.width > 0 && plain.height > 0 {
@@ -1593,12 +1605,13 @@ impl FontEngine {
                     let extra = em.saturating_add(10) / 37 + 1;
                     plain = plain.widened(px(extra) / (2.0 * px(n)));
                 }
-                if grow == 0 {
-                    plain
-                } else {
-                    plain.dilated(grow)
+                match blended {
+                    _ if grow == 0 => plain,
+                    Some(rows) => plain.blended(grow, rows),
+                    None => plain.dilated(grow),
                 }
-            })
+            },
+        )
     }
 
     /// `c` of a `TrueType` face at `em` pixels per em, emboldened as GDI does it at the

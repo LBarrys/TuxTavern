@@ -62,7 +62,7 @@ ogg = "0.9"
 # off: they install the codec's own allocator as the process-wide `#[global_allocator]`, which
 # costs every title memory and binary size and hides allocations from memory profilers. The
 # SIMD kernels (`asm`) are enabled in the native section below.
-rusty_h264-decoder = { version = "0.17", default-features = false, features = ["std"] }
+rusty_h264-decoder = { version = "1.0", default-features = false, features = ["std"] }
 symphonia = { version = "0.6", default-features = false, features = ["isomp4", "aac"] }
 
 # Host fonts are read from disk (the browser has none): fontdb scans the
@@ -74,7 +74,7 @@ fontdb = { version = "0.24", features = ["fs", "memmap", "fontconfig"] }
 rayon = "1.12"
 # The decoder's vendored SIMD kernels (x86-64; an empty crate on other native targets). They are
 # kept off wasm32, which has no native assembly.
-rusty_h264-decoder = { version = "0.17", default-features = false, features = ["std", "asm"] }
+rusty_h264-decoder = { version = "1.0", default-features = false, features = ["std", "asm"] }
 
 
 # The system default locale, which names the pad buttons (`system_language`).
@@ -93,9 +93,9 @@ wolf-render = { path = "../wolf-render", features = ["test-support"] }
 # Synthetic H.264 streams for the `.mp4` demuxer and decoder tests (no game data, no fixtures).
 # Default features stay off here too, so the test binaries run on the system allocator like the
 # shipped engine does.
-rusty_h264-encoder = { version = "0.17", default-features = false, features = ["std", "asm"] }
+rusty_h264-encoder = { version = "1.0", default-features = false, features = ["std", "asm"] }
 # Plane container of the encoder's input frames (`YuvFrame`); the encoder does not re-export it.
-rusty_h264-common = { version = "0.17", default-features = false, features = ["std"] }
+rusty_h264-common = { version = "1.0", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

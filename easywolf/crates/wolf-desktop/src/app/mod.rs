@@ -23,6 +23,7 @@ use wolf_host::{
     composite_onto,
 };
 use wolf_host_ui::SettingsSession;
+use wolf_render::FrameBuffer;
 use wolf_render::{HudKey, PacingHud};
 
 use crate::input_map::{
@@ -48,6 +49,9 @@ mod debug_tools;
 mod input;
 mod present_gate;
 mod redraw;
+#[cfg(test)]
+mod repeated_frame_tests;
+mod rest;
 mod startup;
 
 /// How long `--tick-source auto` spins before a tick's deadline on a sharpened timer.
@@ -81,6 +85,25 @@ struct SoftbufferPresenter {
     _context: softbuffer::Context<Arc<Window>>,
     window: Arc<Window>,
     size: PhysicalSize<u32>,
+}
+
+/// Puts what a window of `size` shows into `buffer`: the game's `frame` scaled into it, with the
+/// overlay `layer` over it.
+fn compose_window(
+    buffer: &mut [u32],
+    size: PhysicalSize<u32>,
+    frame: &FrameBuffer,
+    layer: &OverlayLayer,
+) {
+    blit_framebuffer_integer(frame, buffer, size.width, size.height);
+    composite_onto(
+        layer,
+        buffer,
+        size.width,
+        size.height,
+        from_surface_pixel,
+        to_surface_pixel,
+    );
 }
 
 impl SoftbufferPresenter {
@@ -123,20 +146,7 @@ impl SoftbufferPresenter {
         };
         let acquire = acquiring.elapsed();
         let presenting = Instant::now();
-        blit_framebuffer_integer(
-            host.shown_frame(),
-            &mut buffer,
-            self.size.width,
-            self.size.height,
-        );
-        composite_onto(
-            layer,
-            &mut buffer,
-            self.size.width,
-            self.size.height,
-            from_surface_pixel,
-            to_surface_pixel,
-        );
+        compose_window(&mut buffer, self.size, host.shown_frame(), layer);
         // Lets winit request a frame callback, so RedrawRequested follows the
         // compositor's pace. Without it, Wayland stops releasing buffers and
         // softbuffer blocks in buffer_mut(), freezing the event loop.
@@ -411,6 +421,10 @@ pub struct DesktopApp {
     auto_timer: Option<TimerResolution>,
     /// Watches the frame-locked ticks `--tick-source auto` chose.
     vsync_watchdog: VsyncWatchdog,
+    /// Keeps the ticks off the display while nothing moves.
+    still: rest::StillWatch,
+    /// The ticks run since `still` last looked.
+    ticks_run: u32,
     /// The watchdog found that presenting does not wait, whatever the present mode says.
     display_unpaced: bool,
     /// The time between two refreshes of the window's monitor.
@@ -513,6 +527,8 @@ impl DesktopApp {
         } = pacing;
         let Preferences { mut session, store } = preferences;
         host.interactive_text_input = true;
+        // A frame identical to the one on screen is not presented again ([`present_gate`]).
+        host.set_repeated_frames_detected(!crate::options::presents_every_frame());
         // One game per process: there is no library to return to, so the modal offers to quit.
         session.set_has_launcher(false);
         // The mouse and touch screens drive menus as a finger does on a phone: a click is a
@@ -552,6 +568,8 @@ impl DesktopApp {
             window_moved: false,
             auto_timer: None,
             vsync_watchdog: VsyncWatchdog::default(),
+            still: rest::StillWatch::default(),
+            ticks_run: 0,
             display_unpaced: false,
             display_interval: redraw::display_interval(None),
             next_display_frame: None,
@@ -741,6 +759,7 @@ impl DesktopApp {
     /// timer is sharpened; when they count frames, it is left alone.
     fn pace_ticks(&mut self, vsync: Option<VsyncSteps>) {
         self.vsync = vsync;
+        self.still.parked = None;
         self.vsync_watchdog.reset();
         if self.options.auto_sharpens_timer() {
             let on_timer = self.vsync.is_none();
@@ -778,7 +797,7 @@ impl DesktopApp {
         self.vsync_watchdog.reset();
         let (refresh, choice) = self.choose_ticks(presenter);
         let per_tick = |steps: &Option<VsyncSteps>| steps.map(|steps| steps.frames_per_tick());
-        if per_tick(&choice.vsync) == per_tick(&self.vsync) {
+        if per_tick(&choice.vsync) == per_tick(&self.vsync.or(self.still.parked)) {
             return;
         }
         if let Some(notice) = &choice.notice {
@@ -1202,6 +1221,11 @@ impl DesktopApp {
         facts
     }
 
+    /// Why the engine stopped the game on its own, if it did ([`EngineHost::halted_by`]).
+    pub(crate) fn halted_by(&self) -> Option<wolf_host::Refusal> {
+        self.host.halted_by
+    }
+
     /// Plays the cues of the settings modal (a tick, a latch, a thud) on `voice` from now on: the
     /// voice of the game's own audio output ([`crate::audio::DesktopAudio::ui_voice`]).
     pub fn set_ui_voice(&mut self, voice: Option<UiVoice>) {
@@ -1247,6 +1271,7 @@ impl DesktopApp {
     /// Simulates `ticks` ticks with the input the window has seen so far; the first
     /// was scheduled for `first_due`.
     fn run_ticks(&mut self, ticks: u32, first_due: Instant) {
+        self.ticks_run = self.ticks_run.saturating_add(ticks);
         // The modal holds the game still: no tick, so neither the event VM nor a timer advances.
         // The ticks that were due are dropped, not caught up on after it closes.
         // So does a window out of focus under `pause_on_unfocus`.

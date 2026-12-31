@@ -49,7 +49,8 @@ development files are installed and writes that Ruby's library folders to `loadp
 `lib/rgss/ruby32.rb` puts back what Ruby 3.2 removed (`Fixnum`, `File.exists?`, `Object#=~`, taint).
 
 `easywolf/` is EasyWolf's `master` at the commit in `easywolf/git-hash`: the crates the desktop player
-needs, without the Android and web players, tools, docs and CI, and without winit's X11 code. TuxTavern's
+needs, without the Android and web players, tools, docs and CI, and without winit's X11 code, plus the
+fixes TuxTavern took from later commits (`git log -- easywolf`). TuxTavern's
 changes: Wayland only (no X11 in winit, softbuffer or `event_loop`, no arboard on Linux), cpal's
 PulseAudio output, pictures smoothed at fractional scales (`ScaleFilter::Auto`) and text drawn at the
 window's resolution (`set_text_output`: laid out at the game's size, then enlarged); `third_party/libudev-sys` links `libudev.so.1` without its development files. Port upstream commits with `--directory=easywolf` as above, then `cargo metadata` in
