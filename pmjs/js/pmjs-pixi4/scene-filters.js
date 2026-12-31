@@ -101,6 +101,45 @@ function nativeResolveFilterProgram(filter) {
   return shader._pmjsFilterProgram;
 }
 
+// A plan is the same from frame to frame while the filter and its area are (MV's screen tone and
+// window filters): its native copy is kept for the next. A plan that samples an image is not kept,
+// as it holds that image.
+var nativeKeptFilterPlans = [];
+function nativeSamePlanValue(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return false;
+    for (var index = 0; index < a.length; index++) if (!nativeSamePlanValue(a[index], b[index])) return false;
+    return true;
+  }
+  for (var key in a) if (!nativeSamePlanValue(a[key], b[key])) return false;
+  for (var other in b) if (!(other in a)) return false;
+  return true;
+}
+function nativeFilterPlanResource(plan) {
+  var kept = nativeKeptFilterPlans;
+  for (var index = 0; index < kept.length; index++) {
+    if (!kept[index].used && nativeSamePlanValue(kept[index].plan, plan)) {
+      kept[index].used = true;
+      return kept[index];
+    }
+  }
+  var resource = NativeHost.render.createFilterPlan(plan);
+  if (plan.passes.some(function(pass) {
+    return pass.samplers.some(function(sampler) { return sampler.image; });
+  })) return resource;
+  if (kept.length >= 8) {
+    var oldest = kept.findIndex(function(entry) { return !entry.used; });
+    if (oldest < 0) return resource;
+    kept.splice(oldest, 1)[0].resource.dispose();
+  }
+  var entry = { handle: resource.handle, plan: plan, resource: resource, used: true,
+    dispose: function() { entry.used = false; } };
+  kept.push(entry);
+  return entry;
+}
+
 function nativeRecordCustomFilter(filter, node, filters) {
   filters = filters || [filter];
   var resolution = filter.resolution === undefined ? 1 : Number(filter.resolution);
@@ -268,7 +307,7 @@ function nativeRecordCustomFilter(filter, node, filters) {
       return index === 1 ? value : value / scale;
     });
   }
-  var resource = NativeHost.render.createFilterPlan(plan);
+  var resource = nativeFilterPlanResource(plan);
   nativeCustomFilterPlans.push(resource);
   return { kind: 31, resource: resource.handle, parameters: [padding,
     PMJS.optimizations.isEnabled('scene.filter-intermediate-cache') ? 1 : 0,

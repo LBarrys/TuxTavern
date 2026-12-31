@@ -162,6 +162,9 @@ test('MZ tiles retain resources on transfer and repaint only at authored uploads
   assert.equal(f.canvases[0].released, true);
   layer._elements[0][1] = 24;
   f.render(nextStage);
+  assert.equal(f.created.length, 2, 'as in MZ, tiles are read again only after clear()');
+  layer._needsVertexUpdate = true;
+  f.render(nextStage);
   assert.equal(f.created.at(-1).points[0], 24, 'animation source rectangle must repaint');
   layer.destroy();
   assert.deepEqual(f.released, [1, 2, 3]);
@@ -194,11 +197,13 @@ test('MZ solid shadows cover their source rectangles as tile sizes grow', () => 
   const f = harness();
   const layer = new f.context.Tilemap.Layer();
   layer._elements = [[-1, 2, 3, 0, 0, 12, 4]];
+  layer._needsVertexUpdate = true;
   f.render(layer);
   const shadow = f.canvases[0];
   assert.deepEqual([shadow.width, shadow.height], [14, 7]);
   assert.deepEqual(shadow.drawCalls.at(-1), ['rgba(0,0,0,0.5)', 0, 0, 14, 7]);
   layer._elements = [[-1, 0, 0, 0, 0, 24, 24]];
+  layer._needsVertexUpdate = true;
   f.render(layer);
   assert.equal(f.canvases.length, 1);
   assert.deepEqual([shadow.width, shadow.height], [24, 24]);

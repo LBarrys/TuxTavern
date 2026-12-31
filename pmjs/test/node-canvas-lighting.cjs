@@ -155,6 +155,28 @@ for (let run = 0; run < 200; run++) {
   assert.ok(circleBytes(x, y, radius, transform, composite, []).equals(circleBytes(x, y, radius, transform, composite, beyond)),
     'circle ' + JSON.stringify({ x, y, radius, transform, composite }));
 }
+// The plugin's own gradient, one colour fading out, has a faster path: the same bytes as the general one.
+const glow = (x, y, radius, rgb, from, to, alpha, clips) => native.canvas.paintCircle(lightMap.handle, {
+  geometry: [x, y, radius], transform: [1, 0, 0, 1, 0, 0], globalAlpha: alpha, composite: 'lighter', clips,
+  paint: { kind: 'radial', geometry: [x, y, 0, x, y, radius], offsets: [0, 1],
+    colors: [(rgb * 256 + from) >>> 0, (rgb * 256 + to) >>> 0], transform: [1, 0, 0, 1, 0, 0] } });
+const glowBytes = (...args) => {
+  native.canvas.writePremultipliedPixels(lightMap.handle, 0, 0, mapW, mapH, start);
+  glow(...args);
+  return Buffer.from(native.canvas.readPremultipliedPixels(lightMap.handle, 0, 0, mapW, mapH));
+};
+for (let run = 0; run < 400; run++) {
+  const args = [random(1300) / 10 - 11, random(900) / 10 - 12, 0.1 + random(900) / 10, random(0x1000000),
+    random(2) ? 255 : random(256), random(2) ? 0 : random(256), [1, 0.5, 0.25, 0, random(1000) / 999][random(5)]];
+  assert.ok(glowBytes(...args, []).equals(glowBytes(...args, beyond)), 'glow ' + JSON.stringify(args));
+}
+const glows = clips => fastest(() => {
+  for (let i = 0; i < 36; i++) glow(10 + i % 9 * 11, 8 + (i >> 2) * 6, 26, 0xffeecc, 255, 0, 0.45, clips);
+});
+native.canvas.writePremultipliedPixels(lightMap.handle, 0, 0, mapW, mapH, start);
+const glowsMs = glows([]), generalMs = glows([{ rule: 'nonzero', paths: [[[-999, -999], [999, -999], [0, 1999], [-999, -999]]] }]);
+assert.ok(glowsMs * 1.5 < generalMs, `36 glows take ${glowsMs.toFixed(1)} ms, the general path ${generalMs.toFixed(1)} ms`);
+console.log(`map glows ok: ${glowsMs.toFixed(1)} ms, general ${generalMs.toFixed(1)} ms`);
 const circlesMs = fastest(() => {
   for (let i = 0; i < 36; i++) circle(lightMap.handle, 10 + i % 9 * 11, 8 + (i >> 2) * 6, 26, [1, 0, 0, 1, 0, 0], 'lighter', []);
 });

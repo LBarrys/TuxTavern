@@ -364,3 +364,36 @@ test('a host without exceptional uniforms reports unsupported ColorMatrix encodi
   assert.equal(plans.length, 0);
   assert.ok(compatHits.some(hit => hit[0] === 'render.filter-program'));
 });
+
+test('an unchanged filter plan keeps its native copy between frames, unless it samples an image', () => {
+  const { sandbox, Filter, node } = fixture();
+  const disposed = [];
+  let created = 0;
+  sandbox.NativeHost.render.createFilterPlan = () => {
+    const handle = ++created;
+    return { handle, dispose() { disposed.push(handle); } };
+  };
+  const frame = (...filters) => {
+    const handles = filters.map(filter => sandbox.nativeRecordCustomFilter(filter, node).resource);
+    sandbox.disposeNativeCustomFilterPlans(sandbox.nativeCustomFilterPlans.splice(0));
+    return handles;
+  };
+  const filter = new Filter();
+  assert.deepEqual(frame(filter), [1]);
+  assert.deepEqual(frame(filter), [1], 'the same plan is not made again');
+  assert.deepEqual(frame(filter, filter), [1, 2], 'two uses in a frame have a plan each');
+  filter.uniforms.amount = 0.5;
+  assert.deepEqual(frame(filter), [3], 'a changed uniform makes a new plan');
+  for (let i = 0; i < 20; i++) { filter.uniforms.amount = 1 + i; frame(filter); }
+  assert.equal(created - disposed.length, 8, 'only a few are kept');
+
+  sandbox.NativeHost.render.createFilterProgram = () => ({ handle: 8, uniforms: [{ name: 'image', size: 1, sampler: true }] });
+  sandbox.nativeTextureSource = source => source;
+  const sampling = new Filter();
+  sampling.fragmentSrc = 'sampling fragment';
+  sampling.uniforms = { image: { baseTexture: { source: { handle: 5 } } } };
+  const before = created;
+  frame(sampling); frame(sampling);
+  assert.equal(created, before + 2);
+  assert.deepEqual(disposed.slice(-2), [before + 1, before + 2], 'the image is let go at once');
+});

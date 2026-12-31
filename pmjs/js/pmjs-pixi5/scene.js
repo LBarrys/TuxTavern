@@ -315,15 +315,16 @@
   }
   function needsFilterTarget(node) {
     if (!node || !node.visible || !node.renderable || visibleAlpha(node) <= 0) return false;
+    var known = filterTargets.get(node);
+    if (known !== undefined) return known;
     if (!drawableTransform(localTransform(node))) return false;
-    if (filterTargets.has(node)) return filterTargets.get(node);
-    var contract = findRenderContract(node) || {};
-    var children = contract.children ? contract.children(node, viewport).map(function(entry) {
-      return entry.node;
-    }) : node.children || [];
-    var result = !!contract.filterTarget || children.some(function(child) {
-      return needsFilterTarget(child);
-    });
+    var contract = findRenderContract(node);
+    var entries = contract && contract.children ? contract.children(node, viewport) : null;
+    var children = entries || node.children || [];
+    var result = !!(contract && contract.filterTarget);
+    for (var index = 0; index < children.length && !result; index++) {
+      result = needsFilterTarget(entries ? entries[index].node : children[index]);
+    }
     filterTargets.set(node, result);
     return result;
   }
@@ -496,7 +497,11 @@
           for (var i = 0; i < filterEncoders.length && !encoded; i++) {
             encoded = filterEncoders[i](filter, node, viewport, renderResolution, renderOwner);
           }
-          if (!encoded) reject('render.filter', node);
+          if (!encoded) {
+            // Not thrown: Secret Dawn shows some 35 such filters every frame.
+            PMJS.compat.hit('render.filter', node.constructor && node.constructor.name || 'DisplayObject');
+            return;
+          }
           encoded = Object.assign({}, encoded, { blendMode: blendMode(filter) });
           supportedFilters = true;
           if (!encoded.neutral || encoded.blendMode || filterTarget) encodedFilters.push(encoded);

@@ -73,6 +73,14 @@
       releaseLayer(layer);
       return { kind: 0, resource: 0 };
     }
+    var previous = layers.get(layer);
+    // Stock MZ reads the elements again only after clear() asked for it.
+    if (previous && layer._needsVertexUpdate === false && previous.points.length === layer._elements.length * 9 &&
+        previous.sources.every(function(entry) {
+          var current = entry.index < 0 ? shadowCanvas : atlas[entry.index];
+          var native = current === entry.source && pixi.nativeSource(current);
+          return native && native.handle === entry.handle && (current.__pmjsContentRevision || 0) === entry.revision;
+        })) return { kind: 4, resource: previous.handle, nearest: true };
     var shadowWidth = shadowCanvas ? shadowCanvas.width : 1;
     var shadowHeight = shadowCanvas ? shadowCanvas.height : 1;
     var hasShadow = false;
@@ -95,6 +103,7 @@
     var textureIndices = new Map();
     var points = [];
     var revisions = [];
+    var sources = [];
     for (var element of layer._elements) {
       var source;
       if (element[0] < 0) {
@@ -113,22 +122,25 @@
         textureIndices.set(native.handle, handles.length);
         handles.push(native.handle);
         revisions.push(source.__pmjsContentRevision || 0);
+        sources.push({ index: element[0], source: source, handle: native.handle,
+          revision: source.__pmjsContentRevision || 0 });
       }
       points.push(element[1], element[2], element[3], element[4],
         element[5], element[6], 0, 0, textureIndices.get(native.handle));
     }
     var signature = handles.join(':') + '/' + revisions.join(':');
-    var previous = layers.get(layer);
     if (!previous || previous.signature !== signature ||
         previous.points.length !== points.length ||
         points.some(function(value, index) { return value !== previous.points[index]; })) {
       var handle = NativeHost.render.createTileLayer(new Float32Array(points), handles);
       if (!handle) throw new Error('native MZ tile layer creation failed');
       releaseLayer(layer);
-      previous = { handle: handle, signature: signature, points: points };
+      previous = { handle: handle, signature: signature, points: points, sources: sources };
       layers.set(layer, previous);
       finalizer.register(layer, previous, previous);
     }
+    previous.sources = sources;
+    layer._needsVertexUpdate = false;
     return { kind: 4, resource: previous.handle, nearest: true };
   }
 

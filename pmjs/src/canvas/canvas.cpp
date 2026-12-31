@@ -41,6 +41,37 @@ std::vector<std::uint8_t> CanvasStore::circleCoverage(float x, float y, float ra
   const double reach = (std::hypot(double(transform[3]), double(transform[2])) +
     std::hypot(double(transform[1]), double(transform[0]))) * 0.75 / std::abs(determinant);
   const double inner = radius - reach - 1e-3, outer = radius + reach + 1e-3;
+  // Upright, the samples' squared distances split into one term a column and one a row.
+  if (clips.empty() && transform[1] == 0 && transform[2] == 0) {
+    const auto term = [&](double origin, int index, double at, float scale, float offset, float center) {
+      const double p = origin + index + at - offset;
+      const double d = p * scale / determinant - center;
+      return d * d;
+    };
+    std::vector<double> middles(width), samples(size_t(width) * 16);
+    for (int column = 0; column < width; ++column) {
+      middles[column] = term(left, column, 0.5, transform[3], transform[4], x);
+      for (int sx = 0; sx < 16; ++sx)
+        samples[size_t(column) * 16 + sx] = term(left, column, (sx + 0.5) / 16, transform[3], transform[4], x);
+    }
+    const double limit = radius * radius;  // A float product, as below.
+    for (int row = 0; row < height; ++row) {
+      const double middle = term(top, row, 0.5, transform[0], transform[5], y);
+      std::array<double, 16> rows;
+      for (int sy = 0; sy < 16; ++sy) rows[sy] = term(top, row, (sy + 0.5) / 16, transform[0], transform[5], y);
+      auto* line = coverage.data() + static_cast<size_t>(row) * width;
+      for (int column = 0; column < width; ++column) {
+        const double distance = middles[column] + middle;
+        if (distance > outer * outer) continue;
+        if (inner > 0 && distance < inner * inner) { line[column] = 255; continue; }
+        const double* across = samples.data() + size_t(column) * 16;
+        std::int64_t inside = 0;
+        for (const double down : rows) for (int sx = 0; sx < 16; ++sx) inside += across[sx] + down < limit;
+        line[column] = (inside * 255 + 128) / 256;
+      }
+    }
+    return coverage;
+  }
   // Portable builds use bounded subpixel coverage instead of binary polygons.
   for (int row = 0; row < height; ++row) for (int column = 0; column < width; ++column) {
     if (clips.empty()) {

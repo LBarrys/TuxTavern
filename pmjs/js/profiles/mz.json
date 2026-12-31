@@ -41,6 +41,7 @@
     "js/pmjs-pixi5/zoom-blur.js",
     "js/pmjs-pixi5/renderer.js",
     "js/pmjs-mz/engine.js",
+    "js/pmjs-rpgmaker/event-start-query.js",
     "js/pmjs-mz/rendering.js",
     "js/pmjs-mz/menu-background.js",
     "js/pmjs-pixi5/screen-graphics.js",

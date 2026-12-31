@@ -166,6 +166,64 @@ std::array<double, 4> samplePaint(const CanvasPaint& paint, double x, double y) 
 }
 }
 
+// A round glow of one color added to what is there: createRadialGradient around one point, fading
+// between two stops, with 'lighter'. MPP_MapLight (Corruption of Belrand) draws 36 of them a frame.
+// The gradient then gives one of 256 alphas, and each alpha adds the same bytes everywhere.
+class Glow {
+ public:
+  Glow(const CanvasPaint& paint, CanvasComposite composite, double alpha) {
+    const auto& g = paint.geometry;
+    const auto& c = paint.colors;
+    if (paint.kind != CanvasPaint::Kind::radial || composite != CanvasComposite::lighter ||
+        paint.transform != decltype(paint.transform){1, 0, 0, 1, 0, 0} ||
+        g[0] != g[3] || g[1] != g[4] || g[2] != 0 || !(g[5] > 0) || c.size() != 2 ||
+        paint.offsets[0] != 0 || paint.offsets[1] != 1 || (c[0] ^ c[1]) >> 8) return;
+    x_ = g[0]; y_ = g[1]; from_ = c[0] & 255; to_ = c[1] & 255;
+    a_ = 0.0 - g[5] * g[5];
+    if (!std::isfinite(a_) || a_ == 0) return;
+    for (unsigned level = 0; level < 256; ++level) {
+      const double source[] = {double(importCanvasChannel((c[0] >> 8) & 255, level)),
+        double(importCanvasChannel((c[0] >> 16) & 255, level)), double(importCanvasChannel(c[0] >> 24, level)), double(level)};
+      for (unsigned i = 0; i < 4; ++i) {
+        const double value = source[i] * alpha, whole = std::floor(value);
+        // Near a half, the general path's own rounding decides.
+        exact_[level] = exact_[level] && std::abs(value - whole - 0.5) > 1e-6;
+        add_[level][i] = value - whole > 0.5 ? whole + 1 : whole;
+      }
+    }
+    valid_ = true;
+  }
+  explicit operator bool() const { return valid_; }
+  // Adds the glow to count pixels from (x, y); returns those left to the general path in `rest`.
+  void row(uint8_t* pixels, int x, int y, int count, std::vector<int>& rest, bool& overAlpha) {
+    levels_.resize(count);
+    const double py = y + 0.5 - y_, square = py * py, twice = 2 * a_, span = to_, start = from_;
+    int* levels = levels_.data();
+    for (int i = 0; i < count; ++i) {
+      const double px = x + i + 0.5 - x_;
+      const double amount = std::min((0.0 - std::sqrt(0.0 - 4 * a_ * (px * px + square))) / twice, 1.0);
+      const double level = start * (1 - amount) + span * amount;
+      const int whole = static_cast<int>(level);
+      levels[i] = whole + (level - whole >= 0.5);
+    }
+    for (int i = 0; i < count; ++i) {
+      const int level = levels[i];
+      if (!exact_[level]) { rest.push_back(x + i); continue; }
+      const auto& add = add_[level];
+      auto* to = pixels + size_t(i) * 4;
+      for (unsigned c = 0; c < 4; ++c) to[c] = std::min(to[c] + add[c], 255);
+      overAlpha |= to[0] > to[3] || to[1] > to[3] || to[2] > to[3];
+    }
+  }
+
+ private:
+  bool valid_ = false;
+  double x_ = 0, y_ = 0, a_ = 0, from_ = 0, to_ = 0;
+  std::array<std::array<int, 4>, 256> add_{};
+  std::array<bool, 256> exact_ = [] { std::array<bool, 256> all{}; all.fill(true); return all; }();
+  std::vector<int> levels_;
+};
+
 bool CanvasStore::compositePixels(CanvasHandle handle, int x, int y, int width, int height,
     std::span<const uint8_t> pixels, std::span<const uint8_t> clip,
     CanvasComposite operation, double alpha) {
@@ -256,19 +314,19 @@ bool CanvasStore::paintCircle(CanvasHandle handle, const CanvasCirclePaint& requ
   const int x0 = unbounded ? 0 : left, y0 = unbounded ? 0 : top;
   const int x1 = unbounded ? surface->width : right, y1 = unbounded ? surface->height : bottom;
   ClipRows clipRows(request.clips, x0, x1);
-  for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
-    if (!rectangularClip && !clipRows.contains(x, y)) continue;
+  const auto paintPixel = [&](int x, int y) {
+    if (!rectangularClip && !clipRows.contains(x, y)) return;
     double clipCoverage = 1;
     if (separateClip && !rectangles.empty()) {
       const auto& clip = rectangles[0];
       const double width = std::max(0.0, std::min(x + 1.0, double(clip[0] + clip[2])) - std::max(double(x), double(clip[0])));
       const double height = std::max(0.0, std::min(y + 1.0, double(clip[1] + clip[3])) - std::max(double(y), double(clip[1])));
       clipCoverage = width * height;
-      if (!clipCoverage) continue;
+      if (!clipCoverage) return;
     }
     const unsigned mask = x >= left && x < right && y >= top && y < bottom && !coverage.empty() ?
       coverage[size_t(y - top) * (right - left) + x - left] : 0;
-    if (!mask && !unbounded) continue;
+    if (!mask && !unbounded) return;
     auto source = samplePaint(request.paint, x + 0.5, y + 0.5);
     if (request.composite == CanvasComposite::sourceOver) {
       const unsigned scale = std::round(request.alpha * 256), cov = mask + 1;
@@ -285,6 +343,25 @@ bool CanvasStore::paintCircle(CanvasHandle handle, const CanvasCirclePaint& requ
       destination[i] = std::round(destination[i] * clipCoverage + backdrop[i] * (1 - clipCoverage));
     if (destination[0] > destination[3] || destination[1] > destination[3] || destination[2] > destination[3])
       surface->mayHaveOverAlpha = true;
+  };
+  Glow glow(request.paint, request.clips.empty() ? request.composite : CanvasComposite::copy, request.alpha);
+  std::vector<int> rest;
+  for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
+    if (glow) {
+      const auto* line = coverage.data() + size_t(y - top) * (right - left) - left;
+      int end = x;
+      while (end < x1 && line[end] == 255) ++end;
+      if (end > x) {
+        bool overAlpha = false;
+        rest.clear();
+        glow.row(surface->pixels.data() + (size_t(y) * surface->width + x) * 4, x, y, end - x, rest, overAlpha);
+        for (const int at : rest) paintPixel(at, y);
+        if (overAlpha) surface->mayHaveOverAlpha = true;
+        x = end - 1;
+        continue;
+      }
+    }
+    paintPixel(x, y);
   }
   markDirty(*surface, x0, y0, x1 - x0, y1 - y0);
   return true;

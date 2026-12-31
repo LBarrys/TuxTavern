@@ -919,3 +919,20 @@ test('the native renderer emits prerender and postrender as Pixi does', () => {
   app.render();
   assert.deepEqual(events, [['pre', true, 0], ['post', 1]]);
 });
+
+test('a filter that is not drawn is reported each frame without throwing', () => {
+  const { context, submissions } = createContext();
+  const hits = [];
+  context.PMJS.compat.hit = (...args) => { hits.push(args); };
+  runModule(context, 'js/pmjs-pixi5/scene.js');
+  const stage = new context.PIXI.Container();
+  stage.filters = [{}, { enabled: false }, {}];
+  // A RenderingGap sets its message, which this setter sees.
+  let gaps = 0;
+  const prototype = require('node:vm').runInContext('Error.prototype', context);
+  Object.defineProperty(prototype, 'message', { configurable: true, set() { gaps++; }, get() { return ''; } });
+  context.pmjsPixi5RenderScene(stage, null, 1);
+  assert.equal(gaps, 0);
+  assert.deepEqual(hits.map(hit => [...hit]), [['render.filter', 'Container'], ['render.filter', 'Container']]);
+  assert.equal(submissions.at(-1).count, 1, 'the object itself is still drawn');
+});
