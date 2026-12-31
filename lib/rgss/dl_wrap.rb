@@ -15,9 +15,10 @@ unless defined?(::DL)
         @bytes.getbyte(index)
       end
 
-      def []=(index, value)
+      # ptr[index] = byte or string, or ptr[index, length] = string.
+      def []=(index, *length, value)
         if value.is_a?(String)
-          value.bytes.each_with_index { |b, i| @bytes.setbyte(index + i, b) }
+          value.b[0, length[0] || value.bytesize].bytes.each_with_index { |b, i| @bytes.setbyte(index + i, b) }
         else
           @bytes.setbyte(index, value.to_i & 0xFF)
         end
