@@ -14,7 +14,45 @@ use std::thread::{self, JoinHandle};
 use sha2::{Digest, Sha256};
 use wolf_render::gpu::{block_on, shaders};
 
-use crate::templates::{CacheOs, user_cache_dir};
+/// The operating systems whose cache folder differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheOs {
+    /// `$XDG_CACHE_HOME`, else `~/.cache`.
+    Linux,
+    /// `%LOCALAPPDATA%`.
+    Windows,
+    /// `~/Library/Caches`.
+    MacOs,
+}
+
+impl CacheOs {
+    /// The system the program runs on.
+    pub const fn current() -> Self {
+        if cfg!(windows) {
+            Self::Windows
+        } else if cfg!(target_os = "macos") {
+            Self::MacOs
+        } else {
+            Self::Linux
+        }
+    }
+}
+
+/// `<cache>/easywolf`, where everything this program can make again is kept. `None` when the
+/// system names no cache folder.
+pub fn user_cache_dir(os: CacheOs, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let given = |name: &str| env(name).filter(|value| !value.trim().is_empty());
+    let base = match os {
+        CacheOs::Windows => PathBuf::from(given("LOCALAPPDATA")?),
+        CacheOs::MacOs => PathBuf::from(given("HOME")?).join("Library/Caches"),
+        CacheOs::Linux => match given("XDG_CACHE_HOME") {
+            Some(dir) => PathBuf::from(dir),
+            None => PathBuf::from(given("HOME")?).join(".cache"),
+        },
+    };
+    Some(base.join("easywolf"))
+}
+
 
 /// Every WGSL source a pipeline of the player is compiled from.
 const SHADER_SOURCES: [&str; 5] = [

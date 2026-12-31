@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds this checkout into a signed .apk and installs it as tuxtavern@busylinux, from the
 # local repository BusyLinux's update.sh uses (set up here on plain Alpine). As root:
-#   git pull && doas sh tools/apk.sh       # -m: with mkxp-z, for XP/VX/VX Ace (-M: its own libraries)
+#   git pull && doas sh tools/apk.sh       # -m: with mkxp-z, for XP/VX/VX Ace
 #                                          # -r: -m, with Alpine's Ruby instead of mkxp-z's own 3.1
 #                                          # -w: with EasyWolf, for WOLF RPG Editor games
 set -eu
@@ -11,16 +11,11 @@ mkxpz='' ruby='' easywolf=''
 for arg; do
 	case $arg in
 	-m | --mkxp-z) mkxpz=system ;;
-	-M | --mkxp-z-bundled) mkxpz=bundled ;;
 	-r | --system-ruby) ruby=1 ;;
 	-w | --easywolf) easywolf=1 ;;
-	*) die "usage: $0 [-m | --mkxp-z | -M | --mkxp-z-bundled] [-r | --system-ruby] [-w | --easywolf]" ;;
+	*) die "usage: $0 [-m | --mkxp-z] [-r | --system-ruby] [-w | --easywolf]" ;;
 	esac
 done
-if [ -n "$ruby" ]; then
-	[ "$mkxpz" != bundled ] || die "-r builds mkxp-z with Alpine's libraries, so not with -M"
-	mkxpz=system
-fi
 [ "$(id -u)" = 0 ] || die "run this as root"
 src=$(cd "$(dirname "$0")/.." && pwd -P)
 # The build itself is the Makefile's.
@@ -33,17 +28,13 @@ depends="nodejs so:libSDL2-2.0.so.0 so:libEGL.so.1 so:libGLESv2.so.2 so:libpng16
 depends="$depends so:libwebp.so.7 so:libjpeg.so.8 so:libfreetype.so.6 so:libharfbuzz.so.0 so:liblz4.so.1"
 depends="$depends ffmpeg-libavformat ffmpeg-libavcodec ffmpeg-libavutil ffmpeg-libswresample ffmpeg-libswscale"
 # Libraries by what they provide (pc:sdl2): newer Alpine replaces sdl2 with sdl2-compat, and sdl2-dev
-# would conflict with it. mkxp-z also needs Meson and what its own Ruby 3.1 builds with; with Alpine's
-# libraries, their development files; with its own, the Wayland ones its SDL needs. openssl signs.
+# would conflict with it. mkxp-z also needs Meson, what its own Ruby 3.1 builds with and its
+# libraries' development files. openssl signs.
 pc() { for m; do printf 'pc:%s ' "$m"; done; }
 makedepends="build-base cmake samurai pkgconf git nodejs-dev linux-headers mesa-dev $(pc sdl2 egl glesv2 libpng \
 	libwebp zlib libjpeg freetype2 harfbuzz liblz4 libavformat libavcodec libavutil libswresample libswscale)"
-case $mkxpz in
-system | ruby) makedepends="$makedepends meson python3 bison ruby perl bash $(pc SDL2_image SDL2_ttf openal physfs ogg \
-	vorbis theora fluidsynth pixman-1 openssl yaml-0.1 libffi uchardet)" ;;
-bundled) makedepends="$makedepends meson python3 bison ruby perl bash $(pc wayland-client wayland-egl wayland-cursor \
-	wayland-protocols xkbcommon)" ;;
-esac
+[ -z "$mkxpz" ] || makedepends="$makedepends meson python3 bison ruby perl bash $(pc SDL2_image SDL2_ttf openal physfs ogg \
+	vorbis theora fluidsynth pixman-1 yaml-0.1 libffi uchardet)"
 [ -z "$ruby" ] || makedepends="$makedepends ruby-dev"
 if [ -n "$easywolf" ]; then
 	makedepends="$makedepends rust cargo so:libudev.so.1 $(pc alsa fontconfig)"

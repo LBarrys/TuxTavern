@@ -157,7 +157,7 @@ install) st=$DESTDIR$(cat "$MK_LOG.stage"); mkdir -p "$st/scripts/preload"; : >"
 esac
 `);
   script(`${bin}/git`, 'echo 1234567\n');
-  script(`${bin}/cargo`, 'echo "cargo $* pwd=$PWD" >>"$MK_LOG"; mkdir -p "$CARGO_TARGET_DIR/release"; : >"$CARGO_TARGET_DIR/release/wolf-desktop"; chmod +x "$CARGO_TARGET_DIR/release/wolf-desktop"\n');
+  script(`${bin}/cargo`, 'echo "cargo $* pwd=$PWD RUSTFLAGS=$RUSTFLAGS" >>"$MK_LOG"; mkdir -p "$CARGO_TARGET_DIR/release"; : >"$CARGO_TARGET_DIR/release/wolf-desktop"; chmod +x "$CARGO_TARGET_DIR/release/wolf-desktop"\n');
   // Ruby 3.4 and 3.10 development files, as Alpine's ruby-dev has, unless NO_RUBY is set.
   script(`${bin}/pkg-config`, `[ -z "\${NO_RUBY:-}" ] || exit 0
 case $1 in
@@ -199,7 +199,7 @@ esac
   check('its wrapper names where the package installs', read(`${fx}/dest/usr/bin/tt`), 'exec "/usr/lib/tuxtavern/bin/tt" "$@"');
 
   out = mk(['install', 'MKXPZ=system', `PREFIX=${home}`]);
-  check('MKXPZ=system builds mkxp-z/ with Meson and the system libraries', out, '-Ddefault_system=auto -Druby_system=disabled -Dmri_version=3.1 build');
+  check('MKXPZ=system builds mkxp-z/ with Meson and the system libraries', out, '-Db_lto=true -Druby_system=disabled -Dmri_version=3.1 build');
   check('on a copy in BUILD, as Meson downloads subprojects into its source tree', out, `pwd=${build}/mkxp-z/src`);
   ok('and installs it as lib/mkxp-z, leaving the checkout alone',
     exists(`${home}/lib/tuxtavern/lib/mkxp-z/mkxp-z.x86_64`) && !exists(`${root}/mkxp-z/build`));
@@ -208,18 +208,20 @@ esac
   out = mk(['install', 'MKXPZ=ruby', 'PREFIX=/usr', `DESTDIR=${fx}/pkg`]);
   ok(`with DESTDIR, mkxp-z still installs into its stage, and so into the package:\n${out}`,
     exists(`${fx}/pkg/usr/lib/tuxtavern/lib/mkxp-z/mkxp-z.x86_64`));
-  out = mk(['mkxp-z', 'MKXPZ=bundled']);
-  check('MKXPZ=bundled builds its own libraries, reconfiguring with every option', out, '--reconfigure -Ddefault_system=disabled -Druby_system=auto -Dmri_version=3.1 build');
-  check('reusing the earlier build', out, 'meson compile -C build');
   out = mk(['mkxp-z', 'MKXPZ=ruby']);
-  check('MKXPZ=ruby links the newest Ruby with development files', out, '-Ddefault_system=auto -Druby_system=enabled -Dmri_version=3.10 build');
+  check('reusing the earlier build', out, 'meson compile -C build');
+  check('MKXPZ=ruby links the newest Ruby with development files, reconfiguring with every option', out, '--reconfigure -Druby_system=enabled -Dmri_version=3.10 build');
   check('and names its library and extensions for the launcher', read(`${build}/mkxp-z/stage/loadpath`), '/usr/lib/ruby/3.10.0\n/usr/lib/ruby/3.10.0/x86_64-linux-musl');
   check('and --info says so', read(`${build}/mkxp-z/stage/VERSION`), ', system Ruby 3.10');
+  fs.appendFileSync(`${build}/mkxp-z/src/meson_options.txt`, "option('gone', type: 'boolean')\n");
+  out = mk(['mkxp-z', 'MKXPZ=ruby']);
+  ok('a build from before mkxp-z\'s options changed starts afresh', out.includes('meson setup') && !out.includes('--reconfigure'));
   out = mk(['mkxp-z', 'MKXPZ=ruby'], { env: { NO_RUBY: '1' } }); check('without them it says what to install', out, "MKXPZ=ruby needs Ruby's development files");
-  out = mk(['mkxp-z', 'MKXPZ=bogus']); check('an unknown MKXPZ is refused', out, 'MKXPZ is system, ruby or bundled, not bogus');
+  out = mk(['mkxp-z', 'MKXPZ=bogus']); check('an unknown MKXPZ is refused', out, 'MKXPZ is system or ruby, not bogus');
   ok('without EASYWOLF, no EasyWolf', !out.includes('cargo') && !exists(`${home}/lib/tuxtavern/lib/easywolf`));
   out = mk(['install', 'EASYWOLF=1', `PREFIX=${home}`]);
   check('EASYWOLF=1 builds easywolf/ with Cargo and the libraries Cargo.lock names', out, `cargo build --release --locked -p wolf-desktop pwd=${root}/easywolf`);
+  check('without unwind tables and with packed relocations: 2.6 MB smaller', out, '-C force-unwind-tables=no -C link-arg=-Wl,-z,pack-relative-relocs');
   ok('in BUILD, leaving the checkout alone, and installs it as lib/easywolf', exists(`${home}/lib/tuxtavern/lib/easywolf/wolf-desktop`) && !exists(`${root}/easywolf/target`));
   check("recording the upstream commit and TuxTavern's, for --info", read(`${home}/lib/tuxtavern/lib/easywolf/VERSION`), '32bda6f (TuxTavern 1234567)');
   out = mk(['easywolf'], { path: noninja }); check('without Cargo it says what to install', out, 'EASYWOLF=1 needs Rust and Cargo');
@@ -293,6 +295,17 @@ test('WOLF RPG Editor games run on an installed EasyWolf, on Wayland only', () =
   done();
 });
 
+test('the engines leave out what TuxTavern does not use', () => {
+  const { ok, done } = checks();
+  const lock = read(`${root}/easywolf/Cargo.lock`);
+  for (const crate of ['wolf-packer', 'ureq', 'rustls', 'ring']) ok(`EasyWolf's game exporter is gone: ${crate}`, !lock.includes(`name = "${crate}"`));
+  // The other libraries are the system's; HTTPS was all OpenSSL was for.
+  const wraps = fs.readdirSync(`${root}/mkxp-z/subprojects`).filter(f => f.endsWith('.wrap')).sort().join(' ');
+  ok(`mkxp-z bundles only what distributions lack: ${wraps}`, wraps === 'ruby-3.1.wrap sdl2_sound.wrap steamshim.wrap theoraplay.wrap');
+  ok('mkxp-z does not look for OpenSSL', !/openssl/i.test(read(`${root}/mkxp-z/src/meson.build`) + read(`${root}/mkxp-z/meson_options.txt`)));
+  done();
+});
+
 test('mkxp-z/ finds the system SDL_image and SDL_ttf, and names SDL_ttf\'s font type as font.h needs', t => {
   const { ok, done } = checks();
   const meson = read(`${root}/mkxp-z/src/meson.build`);
@@ -309,8 +322,8 @@ test('mkxp-z/ finds the system SDL_image and SDL_ttf, and names SDL_ttf\'s font 
     return done();
   }
   const cflags = childProcess.execFileSync('pkg-config', ['--cflags', 'SDL2_ttf'], { encoding: 'utf8' }).trim().split(/\s+/).filter(Boolean);
-  // The names the checks choose, in order (the first is for mkxp-z's own SDL_ttf), and the code of each.
-  const names = [...meson.matchAll(/global_args \+= '-DMKXPZ_TTF_FONT=([A-Za-z_]*)'/g)].map(m => m[1]).slice(1);
+  // The names the checks choose, in order, and the code of each.
+  const names = [...meson.matchAll(/global_args \+= '-DMKXPZ_TTF_FONT=([A-Za-z_]*)'/g)].map(m => m[1]);
   const blocks = [...meson.matchAll(/compiles\('''\n([\s\S]*?)\n''', name:/g)].map(m => m[1]);
   let name = '';
   for (const [index, candidate] of names.entries()) {

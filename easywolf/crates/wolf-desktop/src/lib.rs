@@ -59,7 +59,6 @@ mod audio;
 mod cpal_out;
 mod diagnostics;
 mod engine;
-mod export_profile;
 mod gamepad;
 mod icon;
 mod input_map;
@@ -72,18 +71,15 @@ mod options;
 mod overlay_pass;
 mod pacing_log;
 mod pacing_session;
-mod pack;
 mod pipeline_cache;
 mod pointer_map;
 mod runtime;
 mod settings_keys;
 mod shelf;
 mod speech;
-mod templates;
 mod tick_source;
 mod timer;
 mod ui_feedback;
-mod unpack;
 mod wgpu_presenter;
 
 use std::ffi::OsString;
@@ -282,9 +278,6 @@ pub fn run(
         print!("{}", options::help_text());
         return Ok(());
     }
-    let Some(pack_ui) = run_pack_cli(command.pack)? else {
-        return Ok(());
-    };
     let registry = match command.game_passphrase {
         Some(key) => registry.with_game_passphrase(wolf_host::parse_game_passphrase(&key)?),
         None => registry,
@@ -295,7 +288,7 @@ pub fn run(
         command.game.as_deref(),
     )?;
     let registry = std::rc::Rc::new(registry);
-    let Some((argument, shelf_loop)) = choose_game(command.game, pack_ui, &registry)? else {
+    let Some((argument, shelf_loop)) = choose_game(command.game, &registry)? else {
         return Ok(());
     };
     let game = load_game_with(
@@ -436,25 +429,9 @@ fn game_profile(
     };
     manifest::GameProfile::discover(
         &places,
-        manifest::embedded_manifest_of_current_exe(),
         title,
         wolf_host::preferences::default_settings_path(),
     )
-}
-
-/// `--pack GAME --targets ...` builds at once and ends (`None`); `--pack` without them opens
-/// the shelf on its Export sheet (the command is returned for it).
-fn run_pack_cli(
-    pack: Option<options::PackCommand>,
-) -> Result<Option<Option<options::PackCommand>>, Box<dyn std::error::Error>> {
-    if let Some(command) = &pack
-        && let (Some(game), Some(targets)) = (&command.game, &command.targets)
-    {
-        let request = pack_request(game.clone(), targets.clone(), command)?;
-        pack::run_cli(&request, template_cache())?;
-        return Ok(None);
-    }
-    Ok(Some(pack))
 }
 
 /// The game to boot (its path, `None` for the one to be found) and the event loop of the
@@ -467,11 +444,10 @@ type ChosenGame = (Option<PathBuf>, Option<EventLoop<()>>);
 /// quits the shelf.
 fn choose_game(
     game: Option<PathBuf>,
-    pack_ui: Option<options::PackCommand>,
     registry: &std::rc::Rc<ContainerRegistry>,
 ) -> Result<Option<ChosenGame>, Box<dyn std::error::Error>> {
     match game {
-        None if pack_ui.is_some() || needs_shelf(registry) => {
+        None if needs_shelf(registry) => {
             let mut event_loop = event_loop()?;
             let root = shelf::library_root(
                 std::env::current_exe()
@@ -491,7 +467,6 @@ fn choose_game(
                 &mut event_loop,
                 shelf::disk_library(root, std::rc::Rc::clone(registry)),
                 store,
-                pack_ui,
             )? {
                 shelf::Choice::Game(path) => Ok(Some((Some(path), Some(event_loop)))),
                 shelf::Choice::Quit => Ok(None),
@@ -619,49 +594,6 @@ fn desktop_audio(
         None => println!("  SoundFont:   none (MIDI music skipped)"),
     }
     audio
-}
-
-/// The folder the release templates are cached in, when the system has one.
-fn template_cache() -> Option<PathBuf> {
-    templates::cache_root(templates::CacheOs::current(), &|name| {
-        std::env::var(name).ok()
-    })
-}
-
-/// The request `--pack GAME --targets ...` makes: the game must be a folder, or a `.zip`, `.7z` or
-/// `.rar` archive, with a game in it. The other flags come from `command`.
-fn pack_request(
-    game: PathBuf,
-    targets: Vec<pack::Target>,
-    command: &options::PackCommand,
-) -> Result<pack::PackRequest, String> {
-    let info = pack::inspect(&game)?;
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from);
-    Ok(pack::PackRequest {
-        out: command
-            .out
-            .clone()
-            .unwrap_or_else(|| pack::default_out_dir(&info.root, &info.safe_name, home.as_deref())),
-        game,
-        title: None,
-        targets,
-        compress: command.compress,
-        arch: command.arch,
-        source: match &command.template_dir {
-            Some(dir) => templates::Source::Dir(dir.clone()),
-            None => templates::Source::Release {
-                tag: command.release_tag.clone(),
-            },
-        },
-        android_key: command.android_key.clone(),
-        creator_key: pack::creator_key_path(launch::data_home().as_deref()),
-        config: command.config.clone(),
-        preset: command.preset,
-        manifest: None,
-        embed_config: command.embed_config,
-    })
 }
 
 /// Whether there is no game to play at all, so the shelf is what the player should see: no

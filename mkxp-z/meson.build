@@ -12,11 +12,6 @@ exe_name = meson.project_name() + '.' + host_machine.cpu()
 is_bsd = host_system in ['dragonfly', 'freebsd', 'netbsd', 'openbsd']
 is_unix = is_bsd or host_system in ['linux']
 
-default_system_disabled = get_option('default_system').disabled()
-default_system_enabled = get_option('default_system').enabled()
-
-null_dep = dependency('', required: false)
-
 compilers = {'cpp': meson.get_compiler('cpp')}
 
 global_sources = []
@@ -303,30 +298,7 @@ if host_system == 'darwin'
     )
 endif
 
-if openal.type_name() == 'internal'
-    summary('ALSA', have_alsa, bool_yn: true)
-endif
-summary('ANGLE', have_angle, bool_yn: true)
-if have_angle
-    summary('ANGLE Direct3D 11 backend', have_angle_direct3d11, bool_yn: true)
-    summary('ANGLE Metal backend', have_angle_metal, bool_yn: true)
-    summary('ANGLE null backend', have_angle_null, bool_yn: true)
-    summary('ANGLE Vulkan backend', have_angle_vulkan, bool_yn: true)
-endif
 summary('Extra shaders', have_extra_shaders, bool_yn: true)
-if openal.type_name() == 'internal'
-    summary('JACK Audio Connection Kit', have_jack, bool_yn: true)
-endif
-summary('OpenSSL', have_openssl, bool_yn: true)
-if openal.type_name() == 'internal'
-    summary('OSS', have_oss, bool_yn: true)
-endif
-if openal.type_name() == 'internal'
-    summary('PipeWire', have_pipewire, bool_yn: true)
-endif
-if openal.type_name() == 'internal'
-    summary('PulseAudio', have_pulseaudio, bool_yn: true)
-endif
 summary('License', gplv3_features.length() != 0 ? 'GPL-3.0-or-later' : 'GPL-2.0-or-later')
 if gplv3_features.length() != 0
     summary('Enabled features requiring GPLv3', gplv3_features)

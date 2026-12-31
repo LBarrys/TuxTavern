@@ -15,7 +15,7 @@ const script = path.join(__dirname, '../tools/apk.sh');
 const packages = (...flags) => {
   const text = fs.readFileSync(script, 'utf8');
   const lines = text.slice(text.indexOf('pc() {'), text.indexOf('makedepends="$makedepends openssl"'));
-  const mkxpz = flags.includes('-M') ? 'bundled' : flags.includes('-r') ? 'ruby' : flags.includes('-m') ? 'system' : '';
+  const mkxpz = flags.includes('-r') ? 'ruby' : flags.includes('-m') ? 'system' : '';
   const ruby = flags.includes('-r') ? 1 : '', easywolf = flags.includes('-w') ? 1 : '';
   return ` ${execFileSync('sh', ['-c', `mkxpz=${mkxpz} ruby=${ruby} easywolf=${easywolf} depends=\n${lines}\necho "$makedepends"`], { encoding: 'utf8' })
     .replace(/\s+/g, ' ')} `;
@@ -117,14 +117,13 @@ test('apk.sh -m builds mkxp-z with Alpine libraries and depends on what it links
   const text = fs.readFileSync(script, 'utf8');
   for (const pkg of ['meson', 'ruby', 'bison', 'pc:SDL2_image', 'pc:SDL2_ttf', 'pc:openal', 'pc:physfs', 'pc:fluidsynth'])
     assert.ok(packages('-m').includes(` ${pkg} `), pkg);
-  assert.match(packages('-M'), / pc:wayland-client /);
+  assert.doesNotMatch(packages('-m'), /pc:openssl/, 'mkxp-z has no HTTPS');
   assert.doesNotMatch(packages(), / meson /, 'nor without -m');
-  assert.match(text, /-M \| --mkxp-z-bundled\) mkxpz=bundled ;;/);
   assert.match(text, /for exe in "\$WORK\/pkg\/usr\/lib\/tuxtavern\/lib"\/mkxp-z\/mkxp-z\.\* .*\/lib\/easywolf\/wolf-desktop"/);
   assert.match(text, /depends="\$depends \$\(ldd "\$exe"/);
   const usage = spawnSync('sh', [script, '--bogus'], { encoding: 'utf8' });
   assert.equal(usage.status, 1);
-  assert.match(usage.stderr, /usage: .*apk\.sh \[-m \| --mkxp-z \| -M \| --mkxp-z-bundled\]/);
+  assert.match(usage.stderr, /usage: .*apk\.sh \[-m \| --mkxp-z\] \[-r/);
 });
 
 test('apk.sh -w builds EasyWolf, with or without mkxp-z, and depends on what it links to and opens', () => {
@@ -141,12 +140,9 @@ test('apk.sh -w builds EasyWolf, with or without mkxp-z, and depends on what it 
   assert.match(text, /depends="\$depends so:libwayland-client\.so\.0 so:libwayland-egl\.so\.1 so:libxkbcommon\.so\.0"/);
 });
 
-test('apk.sh -r builds mkxp-z with Alpine\'s Ruby, and only with Alpine\'s libraries', () => {
+test('apk.sh -r builds mkxp-z with Alpine\'s Ruby', () => {
   assert.match(packages('-r'), / pc:SDL2_image .* ruby-dev /);
   assert.match(fs.readFileSync(script, 'utf8'), /\[ -z "\$ruby" \] \|\| mkxpz=ruby/);
-  const bundled = spawnSync('sh', [script, '-M', '-r'], { encoding: 'utf8' });
-  assert.equal(bundled.status, 1);
-  assert.match(bundled.stderr, /-r builds mkxp-z with Alpine's libraries, so not with -M/);
 });
 
 test('apk.sh removes an installed TuxTavern whose libraries keep the build packages out, and rebuilds it',

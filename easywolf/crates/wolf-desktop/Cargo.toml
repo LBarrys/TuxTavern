@@ -24,7 +24,6 @@ linux-gamepad = ["dep:gilrs"]
 wolf-plugin = { path = "../wolf-plugin" }
 log = { version = "0.4", features = ["std"] }
 wolf-core = { path = "../wolf-core" }
-wolf-packer = { path = "../wolf-packer" }
 wolf-parsers = { path = "../wolf-parsers" }
 # `gpu`: the wgpu scene renderer, built with the presenter's own wgpu.
 wolf-render = { path = "../wolf-render", features = ["gpu"] }
@@ -60,15 +59,7 @@ sha2 = "0.11"
 # encodes test PNGs.
 image = { version = "0.25.10", default-features = false, features = ["png", "ico"] }
 
-# Downloads the release templates `--pack` repacks (HTTPS) and checks them against SHA256SUMS.txt.
-# The TLS provider is rustls on `ring`, and the trust roots are the operating system's
-# (rustls-native-certs): ureq's own root store, webpki-roots, carries a CDLA license that
-# deny.toml does not allow, and so does the root store of rustls-platform-verifier on wasm32.
-ureq = { version = "3", default-features = false, features = ["rustls-no-provider"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-native-certs = "0.8"
-serde_json = "1"
-# The folder a `.zip`, `.7z` or `.rar` game is unpacked into for `--pack`; deleted when the run ends.
+# Pipeline cache files are written beside the old one, then renamed over it.
 tempfile = "3"
 
 # The system clipboard, for the Developer HUD's copy buttons. Text only (no `image-data`, which

@@ -3,7 +3,6 @@
 #   make                      PMJS
 #   make MKXPZ=system         and mkxp-z, with the system's libraries and its own Ruby 3.1
 #   make MKXPZ=ruby           ... with the system's libraries and Ruby (lib/rgss/ruby32.rb fills in)
-#   make MKXPZ=bundled        ... with its own copies of every library (slow)
 #   make EASYWOLF=1           and EasyWolf, with or without MKXPZ
 #   doas make install         into /usr/local: what was built (PREFIX=~/.local needs no root)
 #   make uninstall | test | clean
@@ -31,22 +30,23 @@ pmjs:
 
 # Meson downloads subprojects into the source tree, so mkxp-z builds on a copy (cp -p keeps the
 # times, so a rebuild only compiles what changed). The stage is never under DESTDIR, which
-# make install DESTDIR=... (apk.sh) passes on to Meson's install. Every option is given (bundled: Meson's defaults),
-# as a reconfigured build keeps earlier ones. The stage is what install copies to lib/mkxp-z.
+# make install DESTDIR=... (apk.sh) passes on to Meson's install. Every option is given,
+# as a reconfigured build keeps earlier ones; Meson refuses one that is gone, so a changed list of
+# options starts afresh. The stage is what install copies to lib/mkxp-z.
 mkxp-z:
 	@set -e; src=$$(pwd -P); mri=; \
 	case "$(MKXPZ)" in \
-	'' | system) set -- -Ddefault_system=auto -Druby_system=disabled -Dmri_version=3.1 ;; \
+	'' | system) set -- -Druby_system=disabled -Dmri_version=3.1 ;; \
 	ruby) mri=$$(pkg-config --list-all | sed -n 's/^ruby-\([0-9][0-9]*\.[0-9][0-9]*\) .*/\1/p' | sort -t . -k 1,1n -k 2,2n | tail -n 1); \
 		[ -n "$$mri" ] || { echo "MKXPZ=ruby needs Ruby's development files (ruby-dev, or ruby-devel)" >&2; exit 1; }; \
-		set -- -Ddefault_system=auto -Druby_system=enabled -Dmri_version="$$mri" ;; \
-	bundled) set -- -Ddefault_system=disabled -Druby_system=auto -Dmri_version=3.1 ;; \
-	*) echo "MKXPZ is system, ruby or bundled, not $(MKXPZ)" >&2; exit 1 ;; \
+		set -- -Druby_system=enabled -Dmri_version="$$mri" ;; \
+	*) echo "MKXPZ is system or ruby, not $(MKXPZ)" >&2; exit 1 ;; \
 	esac; \
+	cmp -s mkxp-z/meson_options.txt "$(BUILD)/mkxp-z/src/meson_options.txt" || rm -rf "$(BUILD)/mkxp-z/src/build"; \
 	mkdir -p "$(BUILD)/mkxp-z/src"; cp -pR mkxp-z/. "$(BUILD)/mkxp-z/src/"; cd "$(BUILD)/mkxp-z"; \
 	stage=$$(pwd -P)/stage; cd src; \
 	if [ -d build ]; then set -- --reconfigure "$$@"; fi; \
-	meson setup --prefix "$$stage" --buildtype release -Dstrip=true -Db_lto=true -Dangle=disabled "$$@" build; \
+	meson setup --prefix "$$stage" --buildtype release -Dstrip=true -Db_lto=true "$$@" build; \
 	meson compile -C build; \
 	rm -rf "$$stage"; DESTDIR= meson install -C build --no-rebuild --tags mkxp-z >/dev/null; \
 	ls "$$stage"/mkxp-z.* >/dev/null 2>&1 || { echo "the build finished but installed no mkxp-z executable" >&2; exit 1; }; \
@@ -56,11 +56,13 @@ mkxp-z:
 	[ -z "$$mri" ] || for v in rubylibdir rubyarchdir; do pkg-config --variable=$$v "ruby-$$mri"; done >"$$stage/loadpath"
 
 # Cargo downloads the libraries Cargo.lock names into CARGO_HOME (~/.cargo). The stage is what install
-# copies to lib/easywolf.
+# copies to lib/easywolf. The flags drop 2.6 MB: unwind tables (a panic aborts) and packed relocations
+# (musl 1.2.4, glibc 2.36). They are not in .cargo/config.toml, as the tests need to unwind.
 easywolf:
 	@set -e; command -v cargo >/dev/null || { echo "EASYWOLF=1 needs Rust and Cargo" >&2; exit 1; }; \
 	mkdir -p "$(BUILD)/easywolf/stage"; out=$$(cd "$(BUILD)/easywolf" && pwd -P); \
-	(cd easywolf && CARGO_TARGET_DIR="$$out/target" cargo build --release --locked -p wolf-desktop); \
+	(cd easywolf && CARGO_TARGET_DIR="$$out/target" \
+		RUSTFLAGS="$${RUSTFLAGS:-} -C force-unwind-tables=no -C link-arg=-Wl,-z,pack-relative-relocs" cargo build --release --locked -p wolf-desktop); \
 	cp "$$out/target/release/wolf-desktop" "$$out/stage/"; \
 	printf '%s (TuxTavern %s)\n' "$$(cut -c 1-7 easywolf/git-hash)" "$$(git log -1 --format=%h 2>/dev/null || echo unknown)" >"$$out/stage/VERSION"
 

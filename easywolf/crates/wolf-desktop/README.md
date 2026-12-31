@@ -22,8 +22,6 @@
   * **F2:** In-game settings modal (display, audio, controls, system).
   * **F12:** Soft reset back to the game title screen.
 
-* **Plug-and-Play Packager (`--pack`):** Turn a game folder into standalone Windows, Linux, macOS, Android (signed APK), and Web (PWA) builds with no compiler or SDK. Released EasyWolf runtimes are downloaded once (verified against `SHA256SUMS.txt`), cached, and repacked in pure Rust through [`wolf-packer`](../wolf-packer).
-
 * **Custom Key Configs (`keys.toml`):** Supports `--keys-file <PATH>` / `EASYWOLF_KEYS_FILE` plus `--game-passphrase <HEX>`.
 
 * **Dedicated Audio Thread:** Low-latency MIDI synthesis and audio mixing powered by `cpal`, `rodio`, and `rustysynth`.
@@ -53,44 +51,6 @@ cargo run -p wolf-desktop --release
 cargo run -p wolf-desktop --release -- --renderer software --keys-file keys.toml path/to/game.zip
 ```
 
-### Packaging a game (`--pack`)
-
-```bash
-# Headless: build for the chosen platforms and print where each build went
-wolf-desktop --pack path/to/game_directory/ --targets windows,linux,android,web --out ./builds
-
-# Open the shelf on the Export sheet (pick platforms, title, output folder, signing key)
-wolf-desktop --pack path/to/game_directory/
-wolf-desktop --pack
-
-# Straight from a .zip, .7z or .rar archive: no need to unpack it first
-wolf-desktop --pack MyGame.7z --targets all --compress lossless
-
-# 64-bit ARM Windows and Linux builds
-wolf-desktop --pack game/ --targets windows,linux --arch arm64
-
-# Offline: read the release files from a folder instead of downloading them
-wolf-desktop --pack game/ --targets all --template-dir ./easywolf-release
-```
-
-| Flag | Environment | Default |
-| :--- | :--- | :--- |
-| `--pack [GAME]` | | off. `GAME` is a game **folder** or a `.zip`, `.7z` or `.rar` **archive** of one (unpacked to a temporary folder for the run, deleted after) |
-| `--targets LIST` | `EASYWOLF_PACK_TARGETS` | none: opens the Export sheet. `windows,linux,macos,android,web` or `all` |
-| `--out DIR` | `EASYWOLF_PACK_OUT` | `EasyWolf-Exports/<game>` on the Desktop, else beside the game |
-| `--compress none\|lossless\|balanced\|lossy` | `EASYWOLF_PACK_COMPRESS` | `none`: every file as it is. `lossless` rewrites the `Data/` PNGs smaller without changing a pixel; `balanced` adds a lossless remux of `.ogg` / `.wav` files through `ffmpeg` in the Windows, Linux and macOS builds when it is on the `PATH` (skipped without it); `lossy` also reduces PNGs that are not map or tile sheets to 256 colors. Applied to every target; the game's own folder is never changed |
-| `--arch x86_64\|x86\|arm64` | `EASYWOLF_PACK_ARCH` | `x86_64`. The processor of the Windows (`x86_64`, `x86`, `arm64`) and Linux (`x86_64`, `arm64`) runtimes; Linux has no `x86` runtime, so that target fails with a message while the others go on. macOS, Android and Web have one file for all |
-| `--template-dir DIR` | `EASYWOLF_TEMPLATE_DIR` | none: templates come from the release. The folder holds the release files by name; a `SHA256SUMS.txt` beside them is checked |
-| `--release-tag TAG` | `EASYWOLF_RELEASE_TAG` | the newest GitHub release (offline: the newest cached one) |
-| `--android-key PEM` | `EASYWOLF_ANDROID_KEY` | the automatic creator key in `<data home>/easywolf/creator-signing.pem` |
-| `--config PATH` | `EASYWOLF_PACK_CONFIG` | auto-discovers `easywolf.toml` in the game folder if present. Supplies a custom commercial distribution manifest (`easywolf.toml`) controlling presets, locked/default settings, visible UI items, Quick Bar, Dev HUD, desktop startup window options, and `[controls]` (control mode, WASD movement, key remaps, semantic labels, on-screen button layout, and Quick Bar keys) |
-| `--preset full\|commercial\|minimal\|kiosk` | `EASYWOLF_PACK_PRESET` | none (keeps the manifest's `preset`, or unpackaged `full` when no manifest exists). Overrides the distribution preset bundled into `easywolf.toml` |
-| `--embed-config` | `EASYWOLF_PACK_EMBED_CONFIG` | off. Embeds `easywolf.toml` inside the Windows `Game.exe` (`RCDATA` resource) and Linux `Game` binary (CRC32-verified footer trailer) instead of writing a loose file; embedded manifests take precedence over loose files at runtime |
-
-Templates are the released `easywolf-windows-x86_64.exe`, `easywolf-windows-x86.exe`, `easywolf-windows-arm64.exe`, `easywolf-linux-x86_64`, `easywolf-linux-arm64`, `easywolf-macos-universal.zip`, `easywolf-android.apk` and `easywolf-web.zip` (the ones `--arch` and `--targets` ask for). They are cached in `$XDG_CACHE_HOME/easywolf/templates/<tag>/` (`~/.cache/...`), `%LOCALAPPDATA%\easywolf\templates\<tag>\` or `~/Library/Caches/easywolf/templates/<tag>/`; nothing is cached before its SHA-256 matches the release's `SHA256SUMS.txt`, and a cached file is used offline as long as it still matches. A release Windows build is a GUI program, but with `--pack` on the command line it attaches to the console of the CMD or PowerShell that started it, so what `--pack` prints appears there (a game started from the Explorer still opens no console). Downloads use rustls with the operating system's trust roots.
-
-On the **Console Shelf**, a game's action sheet has **Export / Package...**, and a game folder or `.zip` / `.7z` / `.rar` archive dropped onto the window is offered **Play Game** or **Package for Platforms...**. Archive cards of the shelf can be exported too. The Export sheet runs the work on a worker thread and ends with **Open Output Folder**; its processor is `--arch` (or `EASYWOLF_PACK_ARCH`) given with `--pack`.
-
 ## Internal Modules
 
 | Module | Purpose |
@@ -98,10 +58,8 @@ On the **Console Shelf**, a game's action sheet has **Export / Package...**, and
 | [`main.rs`](src/main.rs), [`launch.rs`](src/launch.rs), [`options.rs`](src/options.rs) | CLI argument parsing, environment inspection, bootstrap |
 | [`app`](src/app/mod.rs) ([`input`](src/app/input.rs), [`redraw`](src/app/redraw.rs)), [`engine.rs`](src/engine.rs), [`tick_source.rs`](src/tick_source.rs) | Main event loop, window lifecycle, input handlers, `TickSource::Auto` / VSync watchdog pacing, sub-tick interpolation |
 | [`wgpu_presenter.rs`](src/wgpu_presenter.rs), [`overlay_pass.rs`](src/overlay_pass.rs) | Hardware texture uploading, shader presentation, overlay pass |
-| [`shelf.rs`](src/shelf.rs) | Interactive console game library shelf, settings UI and the Export sheet |
-| [`pack.rs`](src/pack.rs), [`templates.rs`](src/templates.rs) | `--pack`: platform targets, compression profiles, distribution manifest (`easywolf.toml`) validation/injection, the packaging run and its worker thread; the release template cache (per `--arch`), HTTPS download and SHA-256 check |
+| [`shelf.rs`](src/shelf.rs) | Interactive console game library shelf and settings UI |
 | [`manifest.rs`](src/manifest.rs) | Runtime `easywolf.toml` discovery, per-game `settings.ini` isolation, and `[platform.desktop.window]` startup options |
-| [`unpack.rs`](src/unpack.rs) | Unpacks a `.zip`, `.7z` or `.rar` game into a temporary folder for `--pack` and the Export sheet |
 | [`input_map.rs`](src/input_map.rs), [`pointer_map.rs`](src/pointer_map.rs) | Keyboard, mouse, and gamepad event translation |
 | [`audio.rs`](src/audio.rs), [`cpal_out.rs`](src/cpal_out.rs), [`midi.rs`](src/midi.rs) | Audio device management, SoundFont loading, and mixing |
 | [`speech.rs`](src/speech.rs) ([`command`](src/speech/command.rs), [`windows`](src/speech/windows.rs)) | The synthetic voice of `<<MS_VOICE_PLAY`, on its own thread: WinRT on Windows, `say` on macOS, `spd-say` (Speech Dispatcher, run-time only) on Linux |
@@ -109,11 +67,10 @@ On the **Console Shelf**, a game's action sheet has **Export / Package...**, and
 
 ---
 
-## In-Depth Documentation & Packaging
+## In-Depth Documentation
 
 * [**Desktop Quickstart Guide**](https://mysterken.github.io/EasyWolf/tutorials/quickstart_desktop.html): Step-by-step launch instructions, Steam Deck integration, and controller bindings.
 * [**CLI Tools & Diagnostics Reference**](https://mysterken.github.io/EasyWolf/reference/cli_tools.html): Complete command-line flags and environment variables.
-* **Standalone Packaging:** Use `wolf-desktop --pack` (no toolchain needed), or `just package-desktop` (`tools/package_desktop.py`, which delegates `--prebuilt` runs to `wolf-desktop --pack`) to assemble standalone Windows, Linux, or macOS distributions.
 
 ## Testing & Quality Assurance
 
