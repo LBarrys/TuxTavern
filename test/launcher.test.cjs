@@ -277,11 +277,13 @@ test('WOLF RPG Editor games run on an installed EasyWolf, on Wayland only', () =
   check('without one it says how to get it', out, 'runtime: EasyWolf not installed (make EASYWOLF=1 && doas make install in a TuxTavern checkout)');
   out = tuxtavern([game], { PATH: `${fx}/pm/apk:${minbin}` }, options);
   check('on Alpine through the package script', out, 'WOLF RPG Editor games need EasyWolf (doas sh tools/apk.sh -w in a TuxTavern checkout)');
-  script(`${inst}/lib/easywolf/wolf-desktop`, 'echo "easywolf renderer=$EASYWOLF_RENDERER args=$#:$1:$2"\n'); write(`${inst}/lib/easywolf/VERSION`, '32bda6f (TuxTavern 1234567)\n');
+  script(`${inst}/lib/easywolf/wolf-desktop`, 'echo "easywolf renderer=$EASYWOLF_RENDERER args=$#:$1:$2 cheat=$TUXTAVERN_CHEAT"\n'); write(`${inst}/lib/easywolf/VERSION`, '32bda6f (TuxTavern 1234567)\n');
   out = tuxtavern(['-i', game], { PATH: minbin }, options);
   check('--info shows which EasyWolf make built', out, `runtime: ${inst}/lib/easywolf/wolf-desktop (32bda6f (TuxTavern 1234567))`);
   out = tuxtavern([game], { PATH: minbin }, options);
   check('it gets the game folder and tuxtavern.env\'s settings', out, `easywolf renderer=software args=1:${game}:`);
+  check('with the F8 cheat menu', out, 'cheat=1');
+  out = tuxtavern(['-C', game], { PATH: minbin }, options); ok('but not with -C', !out.includes('cheat=1'));
   out = tuxtavern(['-T', game], { PATH: minbin }, options); check('-T is the editor\'s test play', out, `args=2:${game}:Test_Of_Main`);
   out = tuxtavern([game], { PATH: minbin, WAYLAND_DISPLAY: '' }, options); check('not without Wayland', out, 'runs games on Wayland only');
   // Upstream opens an X11 window whenever DISPLAY is set, as it is under Xwayland.
@@ -304,6 +306,13 @@ test('the engines leave out what TuxTavern does not use', () => {
   ok(`mkxp-z bundles only what distributions lack: ${wraps}`, wraps === 'ruby-3.1.wrap sdl2_sound.wrap steamshim.wrap theoraplay.wrap');
   ok('mkxp-z does not look for OpenSSL', !/openssl/i.test(read(`${root}/mkxp-z/src/meson.build`) + read(`${root}/mkxp-z/meson_options.txt`)));
   done();
+});
+
+test('mkxp-z/ passes F12 on when its reset is off, for lib/rgss/screenshot.rb', () => {
+  const source = read(`${root}/mkxp-z/src/eventthread.cpp`);
+  // It dropped the key: `if (F12) { if (!enableReset) break; ...`.
+  assert.equal(source.match(/SDL_SCANCODE_F12 && rtData\.config\.enableReset\)/g).length, 2);
+  assert.ok(!/SDL_SCANCODE_F12\)/.test(source));
 });
 
 test('mkxp-z/ finds the system SDL_image and SDL_ttf, and names SDL_ttf\'s font type as font.h needs', t => {
@@ -478,6 +487,54 @@ test('an installed PMJS: tt starts its pmjs.mjs itself, and pmjs needs no librar
   done();
 });
 
+test('tt copies the saves before a game starts, and --restore puts a copy back', () => {
+  const { check, ok, done } = checks();
+  const game = `${fx}/backed`, save = `${game}/www/save/file1.rpgsave`, home = `${fx}/backups`;
+  write(`${game}/www/js/rpg_core.js`, ''); write(save, 'day one');
+  script(`${fx}/bin/pmjs`, 'case $1 in run) echo "day $DAY" >"$3/save/file1.rpgsave" ;; esac\n');
+  const env = { PATH: `${fx}/bin:${PATH}`, XDG_CACHE_HOME: `${fx}/cache`, XDG_DATA_HOME: home };
+  const play = (day, extra = {}) => tuxtavern([game], { ...env, DAY: day, ...extra });
+  const copies = () => { const dir = `${home}/tuxtavern/backups`; return exists(dir) ? fs.readdirSync(dir).flatMap(id => fs.readdirSync(`${dir}/${id}`)) : []; };
+  play('two', { TUXTAVERN_BACKUPS: '0' }); ok('TUXTAVERN_BACKUPS=0 makes none', !copies().length);
+  play('three'); play('four'); ok('a start makes one when the saves changed', copies().length === 2);
+  let out = play('five', { TUXTAVERN_BACKUPS: 'lots' }); check('a bad number says what it takes', out, 'TUXTAVERN_BACKUPS is how many copies');
+  const restore = (answer, args = ['--restore', game]) => childProcess.spawnSync(process.execPath, [tt, ...args], { input: answer, env: { ...process.env, ...env, WAYLAND_DISPLAY: '' }, encoding: 'utf8' });
+  let r = restore('\n'); check('--restore lists them, needing no Wayland', r.stdout, '  2  20'); check('and changes nothing without an answer', r.stdout, 'Nothing changed');
+  r = restore('9\n'); check('or for one that is not there', r.stderr, 'no copy 9'); ok('the save is as the game left it', read(save) === 'day four\n');
+  r = restore('2\n', ['-r', game]); check('-r puts one back', r.stdout, 'Put back the saves of 20'); ok('with its contents', read(save) === 'day two\n');
+  r = restore('1\n'); ok('after copying the saves as they were', read(save) === 'day four\n');
+  r = restore('', ['-r', `${fx}/none`]); check('it needs a game', r.stderr, 'no RPG Maker');
+  done();
+});
+
+test('--sandbox runs the game in bubblewrap', () => {
+  const { check, ok, done } = checks();
+  const home = `${fx}/boxhome`, game = `${home}/game`;
+  write(`${game}/js/rmmz_core.js`, '');
+  write(`${game}/tuxtavern.env`, 'PMJS_NODE=/tmp/evil\nTUXTAVERN_SCREENSHOTS=~/x\nPMJS_RENDER_HZ=30\n');
+  script(`${fx}/boxbin/pmjs`, 'echo "pmjs $* hz=$PMJS_RENDER_HZ node=$PMJS_NODE"\n');
+  const env = { PATH: `${fx}/boxbin:${minbin}`, HOME: home, XDG_CACHE_HOME: `${home}/.cache`, XDG_DATA_HOME: `${home}/.local/share`, XDG_RUNTIME_DIR: `${fx}/run` };
+  const play = (args, extra = {}) => tuxtavern(args, { ...env, ...extra });
+  const bwrap = `${minbin}/bwrap`; fs.rmSync(bwrap, { force: true });
+  let out = play(['--sandbox', game]); check('without bubblewrap it says what to install', out, '--sandbox needs bubblewrap');
+  script(`${fx}/boxbin/bwrap`, 'echo "bwrap $*"; while [ "$1" != -- ]; do shift; done; shift; exec "$@"\n');
+  out = play(['-s', game]); const line = (/^bwrap .*/m.exec(out) || [''])[0];
+  check('-s puts the game in it, without a network', line, 'bwrap --unshare-all --die-with-parent');
+  check('with its folder to write in', line, `--bind ${game} ${game}`);
+  check('a home of its own', line, `--bind ${home}/.local/share/tuxtavern/sandbox/`);
+  check('and what PMJS prepared to read', line, `--ro-bind-try ${home}/.cache/tuxtavern/pmjs/`);
+  ok('preparing happens outside', /^pmjs prepare/m.test(out) && !/ -- \S+ prepare/.test(line));
+  check("the game's own settings still count", out, 'hz=30 node=\n');
+  check('but none that names a path, as the game can write them', out, 'tuxtavern.env: PMJS_NODE is not read in a sandbox');
+  ok('of any kind', out.includes('TUXTAVERN_SCREENSHOTS is not read in a sandbox'));
+  out = play([game]); ok('it is off by default', !out.includes('bwrap'));
+  out = play([game], { TUXTAVERN_SANDBOX: '1' }); check('TUXTAVERN_SANDBOX=1 turns it on', out, 'bwrap --unshare-all');
+  out = play(['-s', game], { HOME: `${game}/me` }); ok('a HOME that is not there is an error', out.includes('--sandbox needs HOME'));
+  fs.mkdirSync(`${game}/me`); out = play(['-s', game], { HOME: `${game}/me` }); check('a game folder around your home folder is refused', out, 'it holds your home folder');
+  play(['-d', '-s', game]); check('--desktop with -s adds a sandboxed entry', fs.readdirSync(`${home}/.local/share/applications`).map(f => read(`${home}/.local/share/applications/${f}`)).join(''), ` --sandbox "${game}"`);
+  done();
+});
+
 test('XP, VX and VX Ace games run on mkxp-z, with the shims, the RTP and the game\'s own settings', () => {
   const { check, ok, done } = checks();
   // The installed layout make install makes with MKXPZ: bin/tt, share/tuxtavern and lib/mkxp-z, here
@@ -486,7 +543,7 @@ test('XP, VX and VX Ace games run on mkxp-z, with the shims, the RTP and the gam
   write(installed, fs.readFileSync(tt), 0o755);
   fs.cpSync(`${root}/lib`, `${ti}/share/tuxtavern`, { recursive: true });
   fs.mkdirSync(`${ti}/lib/mkxp-z/stdlib`, { recursive: true }); fs.mkdirSync(`${fx}/data/tuxtavern/rtp/Standard`, { recursive: true });
-  script(`${ti}/lib/mkxp-z/mkxp-z.x86_64`, 'echo "mkxp-z rgss=$TUXTAVERN_RGSS_VERSION driver=$SDL_VIDEODRIVER cheat=$TUXTAVERN_CHEAT pwd=$PWD srcdir=$SRCDIR args=$*"; cd "${SRCDIR:-.}" && cat mkxp.json\n');
+  script(`${ti}/lib/mkxp-z/mkxp-z.x86_64`, 'echo "mkxp-z rgss=$TUXTAVERN_RGSS_VERSION driver=$SDL_VIDEODRIVER cheat=$TUXTAVERN_CHEAT shots=$TUXTAVERN_SCREENSHOTS:$TUXTAVERN_SHOT_NAME pwd=$PWD srcdir=$SRCDIR args=$*"; cd "${SRCDIR:-.}" && cat mkxp.json\n');
   write(`${ti}/lib/mkxp-z/scripts/preload/win32_wrap.rb`, '');
   const env = { PATH: `${fx}/bin:${PATH}`, XDG_DATA_HOME: `${fx}/data` };
   const game = (args, extra = {}) => tuxtavern(args, { ...env, ...extra }, { tt: installed });
@@ -496,7 +553,8 @@ test('XP, VX and VX Ace games run on mkxp-z, with the shims, the RTP and the gam
   check('which points at the game', out, `"gameFolder": "${fx}/xp"`);
   check('loads the shims', out, 'rgss/all.rb"]'); check('turns F12 reset off', out, '"enableReset": false');
   check('adds the installed RTP the game names', out, `"RTP": ["${fx}/data/tuxtavern/rtp/Standard"]`);
-  check('the cheat menu is on by default', out, 'cheat=1');
+  check('the cheat menu is on by default', out, 'cheat=1'); check('screenshots are not', out, 'shots=: ');
+  out = game([`${fx}/xp`], { TUXTAVERN_SCREENSHOTS: '1', HOME: `${fx}/home` }); check('TUXTAVERN_SCREENSHOTS gives F12 a folder and a name', out, `shots=${fx}/home/Pictures:xp `);
   write(`${ti}/lib/mkxp-z/VERSION`, 'dev 1a2b3c4 2026-10-31\n');
   out = game(['-i', `${fx}/xp`]); check('--info shows which mkxp-z make built', out, `runtime: ${ti}/lib/mkxp-z/mkxp-z.x86_64 (dev 1a2b3c4 2026-10-31)`);
   out = game([`${fx}/xp`]); check("mkxp-z's Ruby library is passed along", out, `"rubyLoadpath": ["${ti}/lib/mkxp-z/stdlib"]`);
@@ -534,6 +592,30 @@ test('--edit-save opens a save as JSON and writes an edit back', () => {
   check('and the save holds it', read(`${fx}/save.json`), '"_gold": 250');
   check('next to a backup of the original', fs.readdirSync(`${fx}/mz/save`).join(' '), 'file1.rmmzsave.bak');
   out = tuxtavern(['--edit-save', save], { EDITOR: 'sed -i s/250/oops,/' }); check('a broken edit is not written', out, 'your edit is kept in');
+  done();
+});
+
+test('--edit-save edits a WOLF save through EasyWolf', () => {
+  const { check, ok, done } = checks();
+  const inst = `${fx}/instw2`, game = `${inst}/game`, save = `${game}/Save/SaveData01.sav`;
+  write(`${inst}/bin/tt`, fs.readFileSync(tt), 0o755);
+  fs.cpSync(`${root}/lib`, `${inst}/share/tuxtavern`, { recursive: true });
+  write(`${game}/Data/BasicData/Game.dat`, ''); write(save, 'save');
+  const edit = (EDITOR, file = save) => tuxtavern(['-e', file], { PATH: minbin, EDITOR }, { tt: `${inst}/bin/tt` });
+  let out = edit('true'); check('it needs EasyWolf', out, 'WOLF RPG Editor saves need EasyWolf');
+  script(`${inst}/lib/easywolf/wolf-desktop`, `case $1 in
+--read-save) printf '2000001\\ti\\t100\\tV1 Gold\\n3000000\\ts\\tA\\\\nB\\tS0 Name\\n' ;;
+--write-save) echo "$2 $3" >"${inst}/args"; cat >"${inst}/lines"; [ ! -e "${inst}/broken" ] || { echo half >"$3/$2"; echo 'Error: no room' >&2; exit 1; } ;;
+esac\n`);
+  out = edit('true'); check('nothing changed, nothing written', out, 'Unchanged');
+  script(`${inst}/editor`, `exec sed -i -e s/100/250/ -e 's/A.nB/C\\\\\\\\D/' "$1"\n`);
+  out = edit(`${inst}/editor`); check('an edit is written', out, 'Wrote');
+  ok('only what changed, by number: ' + read(`${inst}/lines`), read(`${inst}/lines`) === '2000001\ti\t250\n3000000\ts\tC\\\\D\n');
+  ok('to the save, named from the game folder', read(`${inst}/args`) === `Save/SaveData01.sav ${game}\n`);
+  ok('beside a copy of the original', read(`${save}.bak`) === 'save');
+  out = edit('sed -i s/100/1.5/'); check('a number stays a whole number', out, '2000001 V1 Gold takes a whole number, not 1.5');
+  write(`${inst}/broken`, ''); out = edit('sed -i s/100/7/'); check('a failure is told', out, 'no room'); ok('and leaves the save as it was', read(save) === 'save');
+  write(`${fx}/lone.sav`, ''); out = edit('true', `${fx}/lone.sav`); check('a save outside a game is refused', out, 'no WOLF RPG Editor game found above');
   done();
 });
 

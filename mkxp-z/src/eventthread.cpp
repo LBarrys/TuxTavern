@@ -390,11 +390,9 @@ void EventThread::process(RGSSThreadData &rtData)
                     break;
                 }
                 
-                if (event.key.keysym.scancode == SDL_SCANCODE_F12)
+                /* TuxTavern: with reset off, F12 is a key like any other (lib/rgss/screenshot.rb) */
+                if (event.key.keysym.scancode == SDL_SCANCODE_F12 && rtData.config.enableReset)
                 {
-                    if (!rtData.config.enableReset)
-                        break;
-                    
                     if (resetting)
                         break;
                     
@@ -408,11 +406,8 @@ void EventThread::process(RGSSThreadData &rtData)
                 break;
                 
             case SDL_KEYUP :
-                if (event.key.keysym.scancode == SDL_SCANCODE_F12)
+                if (event.key.keysym.scancode == SDL_SCANCODE_F12 && rtData.config.enableReset)
                 {
-                    if (!rtData.config.enableReset)
-                        break;
-                    
                     resetting = false;
                     rtData.rqResetFinish.set();
                     break;

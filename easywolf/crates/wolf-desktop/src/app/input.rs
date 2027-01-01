@@ -25,6 +25,16 @@ impl DesktopApp {
             PhysicalKey::Unidentified(_) => None,
         };
         if let Some(code) = settings_code
+            && !self.session.is_open()
+            && self.cheat_key(
+                code,
+                event.state.is_pressed(),
+                event.repeat,
+                event.text.as_deref().unwrap_or_default(),
+            )
+        {
+            // The cheat menu took the key.
+        } else if let Some(code) = settings_code
             && self.settings_key(code, event.state.is_pressed(), event.repeat)
         {
             // The modal took the key.
@@ -51,6 +61,9 @@ impl DesktopApp {
     /// The mouse moved to `position` (window pixels).
     pub(super) fn on_cursor_moved(&mut self, position: (f64, f64)) {
         self.cursor = Some(position);
+        if self.cheats.is_open() {
+            return;
+        }
         if let Some(anchor) = self.panel_mouse {
             self.panel_mouse = Some(self.panel_drag(anchor, position));
         } else if !self.session.is_open() {
@@ -71,6 +84,9 @@ impl DesktopApp {
     pub(super) fn on_mouse_input(&mut self, state: ElementState, button: MouseButton) {
         self.pacing.note_input(Instant::now());
         let pressed = state == ElementState::Pressed;
+        if self.cheats.is_open() {
+            return;
+        }
         if button == MouseButton::Left && !pressed && self.panel_mouse.take().is_some() {
             // The panel's press ends here.
         } else if button == MouseButton::Left
@@ -125,7 +141,9 @@ impl DesktopApp {
     /// A turn of the mouse wheel: the open modal's page, else the diagnostic panel's list
     /// or the game.
     pub(super) fn on_mouse_wheel(&mut self, delta: MouseScrollDelta) {
-        if self.session.is_open() {
+        if self.cheats.is_open() {
+            // The menu covers the game.
+        } else if self.session.is_open() {
             self.modal_wheel(delta);
         } else {
             self.game_wheel(delta);
@@ -168,6 +186,9 @@ impl DesktopApp {
     pub(super) fn on_touch(&mut self, touch: &Touch) {
         self.pacing.note_input(Instant::now());
         let location = (touch.location.x, touch.location.y);
+        if self.cheats.is_open() {
+            return;
+        }
         if !self.session.is_open()
             && let Some(size) = self.window_size()
             && self.panel_touch(touch.id, touch.phase, location, size)

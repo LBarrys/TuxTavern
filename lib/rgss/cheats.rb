@@ -51,6 +51,50 @@ module RpgmCheats
 
   self.spots = []
 
+  # The changes the game makes, for the Recent changes page: one entry a value, newest last. One
+  # changed more often than BUSY (a clock, a position) is listed after the others.
+  BUSY = 30
+  @changes = {}
+
+  def self.note(kind, store, id)
+    from = store[id]
+    yield
+    return if open || store[id] == from
+    key = [kind, id]
+    times = (@changes.delete(key) || [nil, 0])[1]
+    @changes[key] = [from, times + 1]
+  end
+
+  def self.changes
+    all = @changes.map { |(kind, id), (from, times)| [kind, id, from, times] }.reverse
+    all.partition { |c| c[3] <= BUSY }.flatten(1)
+  end
+
+  # A new game or a loaded save has its own; what changed before is another game's.
+  def self.forget_changes
+    return if @changes_of.equal?($game_switches)
+    @changes_of = $game_switches
+    @changes.clear
+  end
+
+  module Switches
+    def []=(id, value)
+      RpgmCheats.note(:switches, self, id) { super }
+    end
+  end
+
+  module Variables
+    def []=(id, value)
+      RpgmCheats.note(:variables, self, id) { super }
+    end
+  end
+
+  module SelfSwitches
+    def []=(key, value)
+      RpgmCheats.note(:self, self, key) { super }
+    end
+  end
+
   module Actor
     def hp=(v)
       super(RpgmCheats.god?(self) ? RpgmCheats.max_of(self, :hp) : v)
@@ -99,11 +143,15 @@ module RpgmCheats
     return false unless Object.const_defined?(:Game_Actor) && Object.const_defined?(:Game_Player)
     Game_Actor.prepend(Actor)
     Game_Player.prepend(Player)
+    { Game_Switches: Switches, Game_Variables: Variables, Game_SelfSwitches: SelfSwitches }.each do |name, mod|
+      Object.const_get(name).prepend(mod) if Object.const_defined?(name)
+    end
     @installed = true
   end
 
   def self.frame
     return if open || !install
+    forget_changes
     $game_player.instance_variable_set(:@move_speed, move) if move > 0
     apply_speed
     Menu.new.run if $game_party && Input.trigger?(RpgmCheats.key(:F8))
@@ -335,7 +383,7 @@ module RpgmCheats
       rows << entry('Win battle', nil, ok: -> { @note = c.win ? 'Enemies defeated.' : 'Not in a battle.' })
       rows << entry('Save', nil, ok: -> { @note = c.save ? 'Close the menu to save.' : 'Save from the map.' })
       c.kinds.each_key { |k| rows << entry("#{k} >", nil, ok: -> { push(k) }) }
-      %w[Switches Variables Teleport].each { |k| rows << entry("#{k} >", nil, ok: -> { push(k) }) }
+      ['Switches', 'Variables', 'Recent changes', 'Teleport'].each { |k| rows << entry("#{k} >", nil, ok: -> { push(k) }) }
       rows
     end
 
@@ -345,15 +393,19 @@ module RpgmCheats
       when :main then main
       when 'Switches', 'Variables'
         names = $data_system.send(name.downcase) || []
-        (1...names.size).map do |id|
-          label = format('%04d %s', id, names[id])
-          if name == 'Switches'
-            toggle(label, $game_switches[id]) { |on| $game_switches[id] = on; c.refresh_map }
-          else
-            v = $game_variables[id]
-            next entry(label, v.inspect) unless v.is_a?(Integer)
-            number(label, v, 1) { |n| $game_variables[id] = n; c.refresh_map }
+        (1...names.size).map { |id| value_row(name == 'Switches' ? :switches : :variables, id, format('%04d %s', id, names[id])) }
+      when 'Recent changes'
+        c.changes.map do |kind, id, from, times|
+          if kind == :self
+            map, event, letter = id
+            next toggle("Map #{map} event #{event}: self switch #{letter}", $game_self_switches[id]) { |on| $game_self_switches[id] = on; c.refresh_map }
           end
+          names = $data_system.send(kind) || []
+          notes = []
+          notes << "was #{from.inspect[0, 24]}" if kind == :variables
+          notes << "#{times} times" if times > 1
+          label = format('%s %d %s', kind == :switches ? 'Switch' : 'Variable', id, names[id])
+          value_row(kind, id, notes.empty? ? label : "#{label} (#{notes.join(', ')})")
         end
       when 'Teleport'
         map, x, y = c.here
@@ -368,6 +420,15 @@ module RpgmCheats
           number(list[id].name, c.count(list, kind, id), 1) { |n| c.set_count(list, kind, id, n) }
         end
       end
+    end
+
+    # The row of switch or variable ID.
+    def value_row(kind, id, label)
+      c = RpgmCheats
+      return toggle(label, $game_switches[id]) { |on| $game_switches[id] = on; c.refresh_map } if kind == :switches
+      v = $game_variables[id]
+      return entry(label, v.inspect) unless v.is_a?(Integer)
+      number(label, v, 1) { |n| $game_variables[id] = n; c.refresh_map }
     end
 
     def push(name)

@@ -43,6 +43,7 @@ what `make` built, so give `MKXPZ` and `EASYWOLF` to `make` only.
 - Node.js 18 or newer: `tt` itself, and MV and MZ games, run on it.
 - SDL2, EGL and OpenGL ES 3.0 or newer: any current Mesa or proprietary driver.
 - A Wayland compositor. There is no X11 support.
+- Optional: `bubblewrap`, for [`tt --sandbox`](Running-games.md#sandbox).
 - For mkxp-z: Meson 1.4 or newer. Where the distribution's is older, `pipx install meson`.
 - For EasyWolf: Rust and Cargo 1.101 or newer (Alpine edge has it). Where the distribution's is older,
   use [rustup](https://rustup.rs).

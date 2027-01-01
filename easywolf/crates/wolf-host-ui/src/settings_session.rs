@@ -1551,6 +1551,27 @@ impl SettingsSession {
         &self.layer
     }
 
+    /// Draws a front end's own panel over the whole window instead of the settings and the HUD
+    /// (`TuxTavern`'s cheat menu).
+    pub fn compose_panel(
+        &mut self,
+        width: u32,
+        height: u32,
+        draw: impl FnOnce(&mut OverlayCanvas<'_>),
+    ) {
+        self.layer_is_slint = false;
+        self.hud_drawn = None;
+        self.quick_bar_drawn = None;
+        let whole = HudBounds {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        self.layer
+            .update_with_font(width, height, &[whole], self.font.as_deref(), draw);
+    }
+
     /// The layer [`Self::compose`] last drew.
     pub fn layer(&self) -> &OverlayLayer {
         &self.layer

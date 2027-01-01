@@ -80,6 +80,7 @@ mod speech;
 mod tick_source;
 mod timer;
 mod ui_feedback;
+mod values;
 mod wgpu_presenter;
 
 use std::ffi::OsString;
@@ -308,6 +309,9 @@ pub fn run(
     if let Some(refusal) = loaded.refusal {
         return Err(refusal_message(refusal).into());
     }
+    if let Some((how, path)) = &command.save_values {
+        return save_values(loaded, data_dir.as_deref(), *how, path);
+    }
     // `Test_Of_Main`: the game starts as the editor's test play does.
     loaded.system_info.test_play |= command.boot.test_play;
     print_boot_summary(
@@ -350,12 +354,7 @@ pub fn run(
     println!("  Pacing:      {}", command.pacing.summary());
     // Held until the window closes: the resolution goes back when it drops.
     let timer = timer::TimerResolution::raise(command.pacing.timer_mode());
-    let timer_note = if command.pacing.auto_sharpens_timer() {
-        // The window raises it, once it knows the ticks are on the timer.
-        "settled with the tick source".to_owned()
-    } else {
-        timer.describe(command.pacing.timer_mode())
-    };
+    let timer_note = timer_note(&command.pacing, &timer);
     println!("  Timer:       {timer_note}");
     let mut app = DesktopApp::new(
         host,
@@ -370,6 +369,8 @@ pub fn run(
         Preferences { session, store },
     );
     app.set_audio_links(audio_links);
+    // `tt` says so, unless it was started with --no-cheat.
+    app.allow_cheats(std::env::var_os("TUXTAVERN_CHEAT").is_some_and(|value| value == "1"));
     // `--load-state` and `--paused`, once the host has its saves, fonts and audio.
     app.apply_debug_launch(&command.debug)?;
     match shelf_loop {
@@ -515,6 +516,37 @@ fn print_boot_summary(
         "  Spawn point: ({}, {})",
         loaded.player_start.0, loaded.player_start.1
     );
+}
+
+/// What the boot summary says of the timer's resolution.
+fn timer_note(pacing: &options::PacingOptions, timer: &timer::TimerResolution) -> String {
+    if pacing.auto_sharpens_timer() {
+        // The window raises it, once it knows the ticks are on the timer.
+        "settled with the tick source".to_owned()
+    } else {
+        timer.describe(pacing.timer_mode())
+    }
+}
+
+/// `tt --edit-save`'s halves: prints the values of the save `path`, or stores those on standard
+/// input in it.
+fn save_values(
+    loaded: wolf_host::LoadedGame,
+    data_dir: Option<&std::path::Path>,
+    how: options::SaveValues,
+    path: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let host = engine::desktop_host(loaded, data_dir);
+    let world = &host.events.world;
+    match how {
+        options::SaveValues::Read => {
+            let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+            values::read(&world.saves, &world.databases, path, &mut out)?;
+            std::io::Write::flush(&mut out)?;
+            Ok(())
+        }
+        options::SaveValues::Write => values::write(&world.saves, path, std::io::stdin().lock()),
+    }
 }
 
 /// The saves folder and the fonts: an archive's saves folder (when it has a writable one)

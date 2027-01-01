@@ -441,6 +441,17 @@ pub struct CommandLine {
     pub boot: BootFlags,
     /// `--load-state` and `--paused`.
     pub debug: DebugLaunch,
+    /// `tt --edit-save`'s two halves, and the save they work on, from the game's folder.
+    pub save_values: Option<(SaveValues, String)>,
+}
+
+/// What to do with a save's values instead of playing ([`crate::values`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveValues {
+    /// `--read-save PATH`: print them.
+    Read,
+    /// `--write-save PATH`: store those on standard input.
+    Write,
 }
 
 /// Game.exe's launch arguments, as `01control` spells them.
@@ -644,6 +655,7 @@ pub fn parse_command_line(
         help,
         paused,
         boot,
+        save_values,
         given,
     } = scan_args(args)?;
     let lookup = Lookup { given: &given, env };
@@ -658,6 +670,7 @@ pub fn parse_command_line(
             load_state: lookup.get(&LOAD_STATE).map(|(_, path)| PathBuf::from(path)),
             paused: paused || env(PAUSED_ENV).is_some_and(|value| is_on(&value)),
         },
+        save_values,
     })
 }
 
@@ -668,6 +681,7 @@ struct Scanned {
     help: bool,
     paused: bool,
     boot: BootFlags,
+    save_values: Option<(SaveValues, String)>,
     given: Vec<(&'static Flag, String)>,
 }
 
@@ -678,6 +692,7 @@ fn scan_args(args: impl IntoIterator<Item = OsString>) -> Result<Scanned, String
         help: false,
         paused: false,
         boot: BootFlags::default(),
+        save_values: None,
         given: Vec::new(),
     };
     let mut args = args.into_iter().skip(1).peekable();
@@ -687,6 +702,14 @@ fn scan_args(args: impl IntoIterator<Item = OsString>) -> Result<Scanned, String
             scanned.help = true;
         } else if text == PAUSED {
             scanned.paused = true;
+        } else if text == "--read-save" || text == "--write-save" {
+            let how = if text == "--read-save" {
+                SaveValues::Read
+            } else {
+                SaveValues::Write
+            };
+            let path = args.next().ok_or_else(|| format!("{text} needs a save"))?;
+            scanned.save_values = Some((how, path.to_string_lossy().into_owned()));
         } else if text == TEST_OF_MAIN {
             scanned.boot.test_play = true;
         } else if text == USE_DEBUG_WINDOW {
@@ -883,6 +906,20 @@ mod tests {
 
     fn pacing(args: &[&str]) -> PacingOptions {
         parse(args).unwrap().pacing
+    }
+
+    #[test]
+    fn a_save_is_read_or_written_instead_of_playing() {
+        let asked = |flag| parse(&[flag, "Save/A.sav", "game"]).unwrap();
+        let read = asked("--read-save");
+        assert_eq!(
+            read.save_values,
+            Some((SaveValues::Read, "Save/A.sav".into()))
+        );
+        assert_eq!(read.game, Some(PathBuf::from("game")));
+        let write = asked("--write-save").save_values.unwrap();
+        assert_eq!(write.0, SaveValues::Write);
+        assert!(parse(&["--read-save"]).is_err());
     }
 
     #[test]

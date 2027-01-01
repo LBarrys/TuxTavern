@@ -53,16 +53,18 @@ function globCi(dir, pattern) {
   return found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-const USAGE = `Usage: tt [-T | -C | -i | -d] [GAME_DIR | GAME.exe]
+const USAGE = `Usage: tt [-T | -C | -s | -i | -d | -r] [GAME_DIR | GAME.exe]
        tt -e SAVE_FILE
 
 Runs a Windows RPG Maker XP/VX/VX Ace/MV/MZ or WOLF RPG Editor game natively (default: the
 current directory).
 
   -T, --test      XP/VX/VX Ace: playtest mode (F9 debug menu); WOLF: test play
-  -C, --no-cheat  RPG Maker: turn off the F8 cheat menu (on by default)
+  -C, --no-cheat  turn off the F8 cheat menu (on by default)
+  -s, --sandbox   no network, and no files of yours but the game's (needs bubblewrap)
   -i, --info      show what was detected
-  -d, --desktop   add the game to the app launcher
+  -d, --desktop   add the game to the app launcher (with -s: sandboxed)
+  -r, --restore   list the copies of the game's saves, and put one back
   -e, --edit-save open a save as JSON in $EDITOR, write it back on exit
   -h, --help      show this help
   -V, --version   show the version
@@ -72,6 +74,7 @@ current directory).
 // many files. Node 18 to 22.14 has no execve: there FILE runs as a child, and its status is ours.
 function exec(file, args, options = {}) {
   const argv = ['sh', '-c', 'ulimit -n "$(ulimit -H -n)" 2>/dev/null; exec "$@"', 'sh', file, ...args];
+  if (options.sandbox) argv.splice(4, 0, ...options.sandbox);
   if (options.cwd) process.chdir(options.cwd);
   if (!options.wait && typeof process.execve === 'function') process.execve('/bin/sh', argv, env);
   const result = childProcess.spawnSync('/bin/sh', argv.slice(1), { stdio: options.stdio || 'inherit', env });
@@ -80,12 +83,14 @@ function exec(file, args, options = {}) {
 }
 
 async function main(argv) {
-  let mode = 'run', test = '', cheat = '1';
+  let mode = 'run', test = '', cheat = '1', sandbox = '';
   const args = [...argv];
   while (args.length) {
     const arg = args[0];
     if (arg === '-T' || arg === '--test') test = '1';
     else if (arg === '-C' || arg === '--no-cheat') cheat = '';
+    else if (arg === '-s' || arg === '--sandbox') sandbox = '1';
+    else if (arg === '-r' || arg === '--restore') mode = 'restore';
     else if (arg === '-i' || arg === '--info') mode = 'info';
     else if (arg === '-d' || arg === '--desktop') mode = 'desktop';
     else if (arg === '-e' || arg === '--edit-save') mode = 'edit-save';
@@ -111,17 +116,27 @@ async function main(argv) {
   let settings = findCi('tuxtavern.env');
   if (settings && isFile(`${game}/${settings}`)) {
     settings = `${game}/${settings}`;
+    const given = new Map();
     for (const line of lines(read(settings))) {
       if (line === '' || line.startsWith('#')) continue;
       const name = line.split('=')[0];
       if (/^(PMJS_|EASYWOLF_|TUXTAVERN_|SDL_)[A-Za-z0-9_]*$/.test(name)) {
         if (name === line) { warn(`${settings}: no '=' in: ${line}`); continue; }
-        if (!(name in env)) env[name] = line.slice(name.length + 1);
+        given.set(name, line.slice(name.length + 1));
         continue;
       }
       warn(`${settings}: only PMJS_*, EASYWOLF_*, TUXTAVERN_* and SDL_* are read, not: ${line}`);
     }
+    if (!sandbox) sandbox = env.TUXTAVERN_SANDBOX || given.get('TUXTAVERN_SANDBOX') || '';
+    for (const [name, value] of given) {
+      if (name in env) continue;
+      // A sandboxed game can write this file, and tt reads it outside the sandbox: no paths from it.
+      if (sandbox && (name === 'PMJS_NODE' || /(^|[:,=])[/~]|\.\./.test(value))) { warn(`${settings}: ${name} is not read in a sandbox`); continue; }
+      env[name] = value;
+    }
   } else settings = '';
+  if (!sandbox) sandbox = env.TUXTAVERN_SANDBOX || '';
+  if (sandbox === '0') sandbox = '';
   const nw = findCi('package.nw');
   if (nw && isDir(`${game}/${nw}`)) game = fs.realpathSync(`${game}/${nw}`);
   const data = `${env.XDG_DATA_HOME || `${env.HOME}/.local/share`}/tuxtavern`;
@@ -144,8 +159,7 @@ async function main(argv) {
   // mkxp-z's own Ruby scripts (win32_wrap.rb and others), which lib/rgss/all.rb loads.
   const preload = mkxpz && isFile(`${path.dirname(mkxpz)}/scripts/preload/win32_wrap.rb`) ? `${path.dirname(mkxpz)}/scripts/preload` : '';
 
-  const easywolfDir = `${here}/../lib/easywolf`;
-  const easywolf = executable(`${easywolfDir}/wolf-desktop`) ? `${fs.realpathSync(easywolfDir)}/wolf-desktop` : '';
+  const easywolf = findEasywolf();
 
   // A packed game's exe: Enigma Virtual Box, or NW.js with the game zipped onto its end.
   function packedExe() {
@@ -169,7 +183,7 @@ async function main(argv) {
   else if (has('data/*.r?data*') || (has('game.ini') && has('game.rgss*'))) engine = 'rgss';
   // WOLF RPG Editor: plain files, packed folder by folder, or in one archive (.wolfx: Pro's, which
   // EasyWolf refuses by name).
-  else if (has('data/basicdata/game.dat*') || has('data/basicdata.wolf*') || has('data.wolf*')) engine = 'wolf';
+  else if (WOLF_DATA.some(has)) engine = 'wolf';
   else if ((packed = packedExe())) engine = 'evb';
 
   function rtpNames() {
@@ -254,7 +268,7 @@ async function main(argv) {
     try { fs.mkdirSync(apps, { recursive: true }); } catch { die(`cannot create ${apps}`); }
     // One Exec argument: quoted, its \ " ` $ escaped, then escaped again as a string.
     const arg = s => `"${s.replace(/\\/g, '\\\\\\\\').replace(/["`$]/g, '\\\\$&').replace(/%/g, '%%')}"`;
-    const entry = `[Desktop Entry]\nType=Application\nName=${name.replace(/\\/g, '\\\\')}\nExec=${arg(self)} ${arg(game)}\n` +
+    const entry = `[Desktop Entry]\nType=Application\nName=${name.replace(/\\/g, '\\\\')}\nExec=${arg(self)} ${sandbox ? '--sandbox ' : ''}${arg(game)}\n` +
       (icon ? `Icon=${game}/${icon}\n` : '') + 'Categories=Game;\nTerminal=false\n';
     const file = `${apps}/tuxtavern-${id}.desktop`;
     try { fs.writeFileSync(file, entry); } catch { die(`cannot write ${file}`); }
@@ -262,10 +276,42 @@ async function main(argv) {
     return 0;
   }
 
+  // The folder the game's saves are in or under, and where tt keeps the copies it makes of them.
+  const saveHome = () => { const www = engine === 'mv' && findCi('www'); return www && isDir(`${game}/${www}/js`) ? `${game}/${www}` : game; };
+  const copies = `${data}/backups/${id}`;
+  function backUp() {
+    const keep = env.TUXTAVERN_BACKUPS === undefined || env.TUXTAVERN_BACKUPS === '' ? 10 : Number(env.TUXTAVERN_BACKUPS);
+    if (!Number.isInteger(keep) || keep < 0) die('TUXTAVERN_BACKUPS is how many copies of the saves to keep, e.g. 10, or 0 for none');
+    if (!keep) return;
+    try { require(`${lib}/backups.js`).backup(saveHome(), copies, keep); } catch (e) { warn(`the saves were not backed up: ${e.message}`); }
+  }
+  if (mode === 'restore') {
+    if (engine === 'nwjs-zip' || engine === 'evb') { if (isDir(unpacked)) return main(['--restore', unpacked]); }
+    else if (!engine) die(`no RPG Maker XP/VX/VX Ace/MV/MZ or WOLF RPG Editor game found in ${game}`);
+    return restoreSaves(require(`${lib}/backups.js`), saveHome(), copies);
+  }
+
   if (!env.WAYLAND_DISPLAY) die('TuxTavern runs games on Wayland only, and WAYLAND_DISPLAY is not set');
+
+  // The sandbox's command line for the game, or none. WRITE and READ: folders it needs besides its own.
+  function boxed({ write = [], read = [], tools = [], cwd } = {}) {
+    if (!sandbox) return undefined;
+    const box = require(`${lib}/sandbox.js`);
+    let home;
+    try { home = fs.realpathSync(env.HOME); } catch { die('--sandbox needs HOME'); }
+    const store = `${data}/sandbox/${id}`;
+    for (const dir of [store, ...write]) try { fs.mkdirSync(dir, { recursive: true }); } catch { die(`cannot create ${dir}`); }
+    env.HOME = home;
+    try {
+      return [which('bwrap'), ...box.args({ env, home, game, store, write, cwd,
+        read: [lib, ...tools.map(file => box.prefix(file, home)), ...read] })];
+    } catch (e) { return die(e.message); }
+  }
 
   // MV/MZ on PMJS. Saves go to the game's save folder, where NW.js keeps them; PMJS's asset
   // cache to ours.
+  const shots = env.TUXTAVERN_SCREENSHOTS === '1' ? `${env.HOME}/Pictures` : env.TUXTAVERN_SCREENSHOTS || '';
+  const shotName = () => gameTitle().replace(/\//g, '_');
   function runPmjs() {
     if (!pmjs) die(`MV/MZ games need pmjs (${pmjsHint()} in a TuxTavern checkout)`);
     if (test) warn('-T works for XP/VX/VX Ace and WOLF games only');
@@ -275,9 +321,10 @@ async function main(argv) {
     try { fs.mkdirSync(cache, { recursive: true }); } catch { die(`cannot create ${cache}`); }
     fs.writeFileSync(`${cache}/config.json`, `{ "assetPreparation": { "cacheRoot": ${json(`${cache}/assets`)} }${virtualFiles()} }\n`);
     const prepare = ['--game', dir, '--config', `${cache}/config.json`];
+    // What PMJS prepares goes beside the config, which a sandboxed game can read but not change.
+    const state = sandbox ? ['--state', `${cache}/state`] : [];
+    prepare.push(...state);
     const skip = (env.TUXTAVERN_SKIP || '').split(/[,\s]+/).filter(Boolean).map(n => json(n)).join(', ');
-    let shots = env.TUXTAVERN_SCREENSHOTS || '';
-    if (shots === '1') shots = `${env.HOME}/Pictures`;
     // The game folder's *.tuxtavern.js: for a packed game, the folder it was unpacked from. Their
     // text goes into the adapter, as PMJS lets the game read only its own folder (www/ for MV).
     const userDir = env.TUXTAVERN_GAME_DIR || game;
@@ -288,13 +335,15 @@ async function main(argv) {
     }).join(', ');
     const keys = env.TUXTAVERN_KEYS || '';
     if (cheat || skip || shots || user || keys) {
-      const adapter = pmjsAdapter({ skip, user, shots, keys, title: () => gameTitle().replace(/\//g, '_') });
+      const adapter = pmjsAdapter({ skip, user, shots, keys, title: shotName });
       try { fs.writeFileSync(`${cache}/tuxtavern.js`, adapter); } catch { die(`cannot write ${cache}/tuxtavern.js`); }
       prepare.push('--adapter', `${cache}/tuxtavern.js`);
     }
     if (exec(...pmjsCommand(['prepare', ...prepare]), { wait: true, stdio: [0, 2, 2] }) !== 0) throw new Exit(1);
     env.SDL_VIDEODRIVER = 'wayland';
-    return exec(...pmjsCommand(['run', '--game', dir, '--save-root', `${dir}/save`]));
+    const [command, args] = pmjsCommand(['run', '--game', dir, ...state, '--save-root', `${dir}/save`]);
+    return exec(command, args, { sandbox: boxed({ write: [`${cache}/assets`, ...(shots ? [shots] : [])], read: [cache],
+      tools: [command, pmjs, env.PMJS_NODE && !env.PMJS_NODE.includes('/') ? which(env.PMJS_NODE) : env.PMJS_NODE || process.execPath] }) });
   }
 
   // The one PMJS adapter: the plugins to leave out (switched off before any loads; a name matches
@@ -344,12 +393,17 @@ async function main(argv) {
     return `, "virtualFiles": { ${members.join(', ')} }`;
   }
 
+  if (sandbox && !which('bwrap')) die('--sandbox needs bubblewrap (its package is named bubblewrap)');
+  if (engine === 'mv' || engine === 'mz' || engine === 'rgss' || engine === 'wolf') backUp();
   if (engine === 'mv' || engine === 'mz') return runPmjs();
   if (engine === 'nwjs-zip' || engine === 'evb') {
     const file = engine === 'evb' ? packed.file : `${game}/${findCi('package.nw')}`;
     const marker = stat(`${unpacked}/.tuxtavern-unpacked`);
     if (!marker || stat(file).mtimeMs > marker.mtimeMs) {
       try { fs.mkdirSync(unpacked, { recursive: true }); } catch { die(`cannot create ${unpacked}`); }
+      // No game ships links; one left here by a sandboxed game could lead the unpacking elsewhere.
+      const link = findLink(unpacked);
+      if (link) die(`${link} is a link; remove it to unpack the game again`);
       const evb = require(`${lib}/evb.js`);
       const head = Buffer.alloc(2);
       try { const fd = fs.openSync(file, 'r'); fs.readSync(fd, head, 0, 2, 0); fs.closeSync(fd); } catch {}
@@ -359,7 +413,7 @@ async function main(argv) {
       fs.writeFileSync(`${unpacked}/.tuxtavern-unpacked`, '');
     }
     env.TUXTAVERN_GAME_DIR = game;
-    return main([...(test ? ['--test'] : []), ...(cheat ? [] : ['--no-cheat']), unpacked]);
+    return main([...(test ? ['--test'] : []), ...(cheat ? [] : ['--no-cheat']), ...(sandbox ? ['--sandbox'] : []), unpacked]);
   }
   if (engine === 'rgss') {
     if (!mkxpz) die(`XP/VX/VX Ace games need mkxp-z (${mkxpzHint()} in a TuxTavern checkout)`);
@@ -400,29 +454,120 @@ async function main(argv) {
       if (own) warn(`cannot read ${own}; its settings are left out`);
       try { fs.writeFileSync(`${conf}/mkxp.json`, `{\n\t${keys}\n}\n`); } catch { die(`cannot write ${conf}/mkxp.json`); }
     }
-    Object.assign(env, { SDL_VIDEODRIVER: 'wayland', SRCDIR: conf, TUXTAVERN_SHIM_DIR: `${lib}/rgss`, TUXTAVERN_RGSS_VERSION: String(rgss), TUXTAVERN_CHEAT: cheat });
-    return exec(mkxpz, test ? ['test'] : [], { cwd: conf });
+    Object.assign(env, { SDL_VIDEODRIVER: 'wayland', SRCDIR: conf, TUXTAVERN_SHIM_DIR: `${lib}/rgss`, TUXTAVERN_RGSS_VERSION: String(rgss), TUXTAVERN_CHEAT: cheat,
+      TUXTAVERN_SCREENSHOTS: shots, TUXTAVERN_SHOT_NAME: shots && shotName() });
+    return exec(mkxpz, test ? ['test'] : [], { cwd: conf, sandbox: boxed({ cwd: conf, write: shots ? [shots] : [], read: [conf, rtp, path.dirname(mkxpz)] }) });
   }
   if (engine === 'wolf') {
     if (!easywolf) die(`WOLF RPG Editor games need EasyWolf (${easywolfHint()} in a TuxTavern checkout)`);
     // Test_Of_Main: Game.exe's own argument for the editor's test play.
-    return exec(easywolf, [game, ...(test ? ['Test_Of_Main'] : [])]);
+    env.TUXTAVERN_CHEAT = cheat;
+    return exec(easywolf, [game, ...(test ? ['Test_Of_Main'] : [])], { sandbox: boxed({ read: [path.dirname(easywolf)] }) });
   }
   die(`no RPG Maker XP/VX/VX Ace/MV/MZ or WOLF RPG Editor game found in ${game}`);
 }
 
+function findEasywolf() {
+  const dir = `${here}/../lib/easywolf`;
+  return executable(`${dir}/wolf-desktop`) ? `${fs.realpathSync(dir)}/wolf-desktop` : '';
+}
+
+const WOLF_DATA = ['data/basicdata/game.dat*', 'data/basicdata.wolf*', 'data.wolf*'];
+
+// A WOLF save as JSON: EasyWolf lists its values, a line each, and stores the changed ones.
+function wolfSave(save) {
+  let game = path.dirname(fs.realpathSync(save));
+  const isWolf = dir => WOLF_DATA.some(pattern => globCi(dir, pattern).length);
+  while (!isWolf(game) && game !== '/') game = path.dirname(game);
+  if (game === '/') throw new Error(`no WOLF RPG Editor game found above ${save}`);
+  const easywolf = findEasywolf();
+  if (!easywolf) throw new Error(`WOLF RPG Editor saves need EasyWolf (${easywolfHint()} in a TuxTavern checkout)`);
+  const run = (option, input) => {
+    const r = childProcess.spawnSync(easywolf, [option, path.relative(game, fs.realpathSync(save)), game],
+      { input, encoding: 'utf8', maxBuffer: 1 << 30 });
+    if (r.error) throw r.error;
+    if (r.status !== 0) throw new Error(r.stderr.trim().replace(/^Error: /, '') || 'EasyWolf failed');
+    return r.stdout;
+  };
+  const unescape = t => t.replace(/\\(.)/g, (_, c) => ({ n: '\n', r: '\r', t: '\t' })[c] || c);
+  const ids = new Map(), values = {};
+  return {
+    toJson(out) {
+      for (const line of run('--read-save').split('\n')) {
+        if (!line) continue;
+        const [id, kind, value, name] = line.split('\t');
+        const key = `${id} ${unescape(name)}`;
+        ids.set(key, [id, kind]);
+        values[key] = kind === 'i' ? Number(value) : unescape(value);
+      }
+      fs.writeFileSync(out, JSON.stringify(values, null, 2) + '\n');
+    },
+    fromJson(file) {
+      let lines = '';
+      for (const [key, value] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) {
+        if (value === values[key]) continue;
+        if (!ids.has(key)) throw new Error(`the save has no value named ${key}`);
+        const [id, kind] = ids.get(key);
+        if (kind === 'i' ? !Number.isInteger(value) || Math.abs(value) > 0x7fffffff : typeof value !== 'string') {
+          throw new Error(`${key} takes ${kind === 'i' ? 'a whole number' : 'text in quotes'}, not ${JSON.stringify(value)}`);
+        }
+        const text = String(value).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t');
+        lines += `${id}\t${kind}\t${text}\n`;
+      }
+      const before = fs.readFileSync(save);
+      if (!fs.existsSync(`${save}.bak`)) fs.copyFileSync(save, `${save}.bak`);
+      try { run('--write-save', lines); } catch (e) { fs.writeFileSync(save, before); throw e; }
+    },
+  };
+}
+
+// The first symbolic link under DIR, or ''.
+function findLink(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const file = `${dir}/${entry.name}`;
+    if (entry.isSymbolicLink()) return file;
+    const found = entry.isDirectory() ? findLink(file) : '';
+    if (found) return found;
+  }
+  return '';
+}
+
+// Lists the copies tt made of the saves in DIR, and puts back the one asked for, after copying the
+// saves as they are now.
+function restoreSaves(backups, dir, store) {
+  const list = backups.list(store);
+  if (!list.length) { console.log('No copies yet: tt makes one before each start, when the saves have changed.'); return 0; }
+  console.log(`Saves of ${dir}`);
+  list.forEach((c, i) => console.log(`${String(i + 1).padStart(3)}  ${c.time}  ${c.files.size} files, ${(c.bytes / 1e6).toFixed(1)} MB`));
+  process.stdout.write('Put back which one (Enter: none)? ');
+  const buffer = Buffer.alloc(64);
+  let size = 0;
+  try { size = fs.readSync(0, buffer, 0, buffer.length); } catch {}
+  const answer = buffer.toString('latin1', 0, size).split('\n')[0].trim();
+  if (!answer) { console.log('Nothing changed.'); return 0; }
+  const chosen = /^\d+$/.test(answer) ? list[answer - 1] : undefined;
+  if (!chosen) die(`no copy ${answer}`);
+  let now;
+  try { now = backups.backup(dir, store, Infinity); } catch (e) { die(`nothing changed, as the saves could not be copied first: ${e.message}`); }
+  try { backups.restore(chosen, dir); } catch (e) { die(e.message); }
+  console.log(`Put back the saves of ${chosen.time}.${now ? ' The ones from before are now copy 1.' : ''}`);
+  return 0;
+}
+
 // Opens a save as JSON in $EDITOR, and writes it back in the game's format if it changed.
 function editSave(target) {
-  if (!isFile(target)) die('--edit-save takes a save file, e.g. www/save/file1.rpgsave or Save01.rvdata2');
-  const savejson = require(`${lib}/savejson.js`);
+  if (!isFile(target)) die('--edit-save takes a save file, e.g. www/save/file1.rpgsave, Save01.rvdata2 or Save/SaveData01.sav');
+  const json = require(`${lib}/savejson.js`);
   const tmp = fs.mkdtempSync(`${os.tmpdir()}/tt-`);
   try {
-    try { savejson.toJson(target, `${tmp}/save.json`); } catch (e) { die(e.message); }
+    const save = /\.sav$/i.test(target) ? wolfSave(target)
+      : { toJson: out => json.toJson(target, out), fromJson: file => json.fromJson(file, target) };
+    try { save.toJson(`${tmp}/save.json`); } catch (e) { die(e.message); }
     const before = fs.readFileSync(`${tmp}/save.json`);
     // $EDITOR may carry arguments (EDITOR="code -w"), so the shell splits it.
     childProcess.spawnSync('/bin/sh', ['-c', '${EDITOR:-vi} "$1"', 'sh', `${tmp}/save.json`], { stdio: 'inherit', env });
     if (fs.readFileSync(`${tmp}/save.json`).equals(before)) { console.log('Unchanged; nothing written.'); return 0; }
-    try { savejson.fromJson(`${tmp}/save.json`, target); } catch (e) {
+    try { save.fromJson(`${tmp}/save.json`); } catch (e) {
       warn(e.message);
       fs.copyFileSync(`${tmp}/save.json`, `${target}.json`);
       die(`not written; your edit is kept in ${target}.json`);

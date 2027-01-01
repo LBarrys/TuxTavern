@@ -30,6 +30,7 @@ class Store {
 }
 class Game_Switches extends Store { value(id) { return !!this._data[id]; } }
 class Game_Variables extends Store {}
+class Game_SelfSwitches extends Store { constructor() { super(); this._data = {}; } value(key) { return !!this._data[key]; } }
 class Game_BattlerBase {}
 class Game_Battler extends Game_BattlerBase {}
 class Game_Actor extends Game_Battler {
@@ -108,7 +109,7 @@ const hero = new Game_Actor(1, 'Hero');
 const storage = new Map();
 const config = { alwaysDash: false, bgmVolume: 100, saved: 0, applyData(data) { Object.assign(this, data); }, save() { this.saved++; } };
 const w = {
-  Game_Party, Game_Switches, Game_Variables, Game_BattlerBase, Game_Battler, Game_Actor, Game_Player, Window_Message,
+  Game_Party, Game_Switches, Game_Variables, Game_SelfSwitches, Game_BattlerBase, Game_Battler, Game_Actor, Game_Player, Window_Message,
   Bitmap, Sprite, Scene_Map, Scene_Battle, Scene_Save: 'save', Scene_Load: 'load', Graphics: { width: 816, height: 2000 },
   ConfigManager: config,
   TextManager: { alwaysDash: 'Always Dash', currencyUnit: 'G' },
@@ -129,6 +130,7 @@ const w = {
   $gameActors: { actor: id => (id === 1 ? hero : null) },
   $gameSwitches: new Game_Switches(),
   $gameVariables: new Game_Variables(),
+  $gameSelfSwitches: new Game_SelfSwitches(),
   $gameMap: { mapId: () => 2, displayName: () => 'Cave', requestRefresh() {} },
   $gameSystem: { onBeforeSave() { this.before = true; }, onAfterLoad() { this.after = true; } },
   $gamePlayer: new Game_Player(),
@@ -277,6 +279,33 @@ is('Esc on the main page closes the menu', menu.open, false);
 f8();
 is('which opens on that row again', current(), 'Party >');
 is('the place is kept in local storage too, for the next start', JSON.parse(storage.get('rpgm-editor-menu')).map(p => p.label), ['Party >']);
+
+// Recent changes: what the game changed, with the value from before.
+f8();
+w.DataManager.createGameObjects();
+w.$gameVariables.setValue(1, 9);
+for (let n = 1; n <= 40; n++) w.$gameVariables.setValue(3, n);
+w.$gameVariables.setValue(1, 9);
+w.$gameSwitches.setValue(1, false);
+w.$gameSwitches.setValue(1, true);
+w.$gameSelfSwitches.setValue([2, 7, 'A'], true);
+m.setVariable(2, '5');
+is('the game\'s changes are kept, newest first, one that never rests last', m.changes().map(c => [c.kind, c.from, c.value, c.times]),
+  [['self', false, true, 1], ['switches', false, true, 1], ['variables', 4, 9, 1], ['variables', 39, 40, 40]]);
+f8();
+to('Recent changes >');
+frame('ok');
+is('and listed by name', texts().filter(t => /^(Map|Switch|Variable) /.test(t)),
+  ['Map 2 event 7: self switch A', 'Switch 1 Door', 'Variable 1 Coins (was 4)', 'Variable 3 Keys (was 39, 40 times)']);
+to('Variable 1 Coins (was 4)');
+frame('left');
+is('where they can be changed back', w.$gameVariables.value(1), 8);
+w.DataManager.createGameObjects();
+is('loading a save starts the list again', m.changes(), []);
+w.$gameSwitches.setValue(1, false);
+w.$gameVariables.setValue(3, 12);
+w.$gameParty._gold = 777;
+frame('cancel');
 
 // Typing a value into a number row.
 const typeIn = (...ks) => ks.forEach(k => key(k));

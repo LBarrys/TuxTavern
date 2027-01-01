@@ -1,7 +1,7 @@
 # Cheat menu
 
-Press **F8** in any game to open it, and F8 again to close it. It is drawn inside the game with the
-game's own window style, so it works in every engine and needs no browser.
+Press **F8** in any game to open it, and F8 again to close it. It is drawn inside the game, so it works
+in every engine and needs no browser.
 
 Turn it off for a game with `tt --no-cheat GAME`.
 
@@ -21,7 +21,7 @@ Turn it off for a game with `tt --no-cheat GAME`.
 The menu opens again on the page and row where you left it, also after the game is restarted (MV/MZ;
 in XP/VX/VX Ace until the game is closed).
 
-## Every game
+## XP, VX, VX Ace, MV and MZ
 
 | Row | Effect |
 |---|---|
@@ -37,6 +37,7 @@ in XP/VX/VX Ace until the game is closed).
 | Save / Load | Open the save screen (from the map) or the load screen |
 | Items, Weapons, Armor | Set how many of each you have |
 | Switches, Variables | Set the game's switches and variables by name |
+| Recent changes | The switches, variables and self switches the game just changed, newest first, with the value from before: see what a choice did, or change it back. Ones that never rest (clocks) come last |
 | Teleport | Jump to any map and position |
 
 ## More in MV and MZ
@@ -51,6 +52,28 @@ in XP/VX/VX Ace until the game is closed).
 | Quick save | Five slots of their own, apart from the game's save slots. Save and load on the map while you can move: not during an event, a message or a map change |
 | Game options | Always dash, command remember, touch UI (MZ) and the volumes. Press L to pin one: it is set back to your value each time the game starts |
 | Message history | The last 300 messages, newest first, with the speaker (MZ). Enter shows a whole message |
+
+## WOLF RPG Editor
+
+WOLF games have no common party, gold or battles: each keeps its own in variables and a database. The
+menu works on those.
+
+| Row | Effect |
+|---|---|
+| Walk through walls | Walk through walls and events |
+| Game speed | The whole game at ×0.5 to ×4 |
+| Recent changes | What changed since the menu was last closed, with the value from before |
+| Variables, Strings | By the names the game's maker gave them. Strings are shown, not changed |
+| Database | The game's changeable database: a type, a row (a character, an item), its fields |
+| Find a value | All of them, to search by name or exact value |
+| Teleport | Any map, near its middle |
+
+To set your gold: search **Find a value** for the amount you have. If several rows match, close the
+menu, spend some, and look at **Recent changes**. The amount on screen follows when the game redraws it.
+L then locks a number, such as HP, until the game is closed.
+
+Changing numbers you don't know can break a game's story: [save backups](Running-games.md#save-backups)
+help.
 
 ## What is kept
 

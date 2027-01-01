@@ -49,9 +49,12 @@ on Windows. Karryn's Prison's `www/mods/` folder works as in the game's own laun
 tt --edit-save path/to/save/file1.rpgsave
 ```
 
-opens the save as JSON in `$EDITOR` (MV/MZ `.rpgsave` and `.rmmzsave`, and XP/VX/VX Ace `.rxdata`,
-`.rvdata` and `.rvdata2`). When the editor closes, it is written back in the game's own format.
-Keep a copy first: the game trusts whatever the save holds.
+opens the save as JSON in `$EDITOR` (MV/MZ `.rpgsave` and `.rmmzsave`, XP/VX/VX Ace `.rxdata`,
+`.rvdata` and `.rvdata2`, and WOLF `.sav`). When the editor closes, it is written back in the game's own format.
+The original is kept beside it as `.bak`; the game trusts whatever the save holds.
+
+A WOLF save shows its variables, strings and database by number and name. Change the values, not the
+names. It needs EasyWolf and the save in its game's folder.
 
 ## How TuxTavern changes games
 

@@ -59,6 +59,7 @@ RpgmShims.load_one(here, 'raw_bitmap')
 RpgmShims.load_one(here, 'lenient')
 RpgmShims.load_one(here, 'patches')
 RpgmShims.load_one(here, 'screen_size')
+RpgmShims.load_one(here, 'screenshot') unless ENV['TUXTAVERN_SCREENSHOTS'].to_s.empty?
 RpgmShims.load_one(here, 'cheats') unless ENV['TUXTAVERN_CHEAT'].to_s.empty?
 
 if mkxpz.nil?

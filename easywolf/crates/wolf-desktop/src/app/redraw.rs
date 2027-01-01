@@ -127,6 +127,7 @@ impl DesktopApp {
             || self.debug_paused
             || self.runtime.paused()
             || self.host.hud.is_open()
+            || self.cheats.is_open()
     }
 
     /// Gives the frame lock up for the timer when its ticks run too fast for the display to
@@ -261,7 +262,10 @@ impl DesktopApp {
     pub(super) fn draw_frame(&mut self) -> Option<Duration> {
         // The developer pause stands the game still too: a frame step changes the frame
         // generation, which draws the stepped frame once.
-        let frozen = self.session.freezes_game() || self.debug_paused || self.runtime.paused();
+        let frozen = self.session.freezes_game()
+            || self.debug_paused
+            || self.runtime.paused()
+            || self.cheats.is_open();
         let output_size = self.output_size();
         self.host
             .set_smooth_pictures(self.look().effect == FilterMode::Linear);
@@ -301,8 +305,13 @@ impl DesktopApp {
         );
         let stats = self.host.overlay_stats(detailed);
         let composed = Instant::now();
-        self.session
-            .compose_with_host(size.width, size.height, &stats, Some(&self.host));
+        if self.cheats.is_open() {
+            self.cheats
+                .compose(&mut self.session, size.width, size.height);
+        } else {
+            self.session
+                .compose_with_host(size.width, size.height, &stats, Some(&self.host));
+        }
         self.host.record_ui_overlay(composed.elapsed());
         let state = present_state(
             &self.host,

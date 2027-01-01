@@ -45,6 +45,7 @@ use wolf_host::preferences::SettingsStore;
 use wolf_host::scaler::{blit_framebuffer_integer, from_surface_pixel, to_surface_pixel};
 use wolf_host::winit_keys::entry_key;
 
+mod cheats;
 mod debug_tools;
 mod input;
 mod present_gate;
@@ -460,6 +461,8 @@ pub struct DesktopApp {
     session: SettingsSession,
     /// Where the settings are kept.
     store: SettingsStore,
+    /// The F8 cheat menu (`TuxTavern`).
+    cheats: cheats::Cheats,
     /// The no-clip chord (`Alt+Ctrl`): while held, no-clip besides the developer setting.
     no_clip_chord: NoClipChord,
     /// A developer fast-forward key (`F5`, backquote) is held.
@@ -587,6 +590,7 @@ impl DesktopApp {
             timer_note,
             session,
             store,
+            cheats: cheats::Cheats::default(),
             no_clip_chord: NoClipChord::default(),
             fast_forward_held: false,
             debug_paused: false,
@@ -1275,7 +1279,11 @@ impl DesktopApp {
         // The modal holds the game still: no tick, so neither the event VM nor a timer advances.
         // The ticks that were due are dropped, not caught up on after it closes.
         // So does a window out of focus under `pause_on_unfocus`.
-        if ticks == 0 || self.session.freezes_game() || self.runtime.paused() {
+        if ticks == 0
+            || self.session.freezes_game()
+            || self.runtime.paused()
+            || self.cheats.is_open()
+        {
             return;
         }
         // The F1 panel holds the game still too (a cutscene video must not run out behind it), but
@@ -1317,7 +1325,9 @@ impl DesktopApp {
         } else {
             ticks.saturating_mul(self.session.tick_multiplier(self.fast_forward_held))
         };
+        let simulated = self.cheats.ticks(simulated);
         for _ in 0..simulated {
+            self.apply_cheats();
             self.host.step();
         }
         let now = Instant::now();

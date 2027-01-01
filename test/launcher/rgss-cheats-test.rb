@@ -160,8 +160,12 @@ $game_party = Game_Party.new([hero])
 $game_player = Game_Player.new
 $game_map = Game_Map.new
 $game_temp = Game_Temp.new
-$game_switches = []
-$game_variables = [nil, 5]
+class Game_Switches < Array; end
+class Game_Variables < Array; end
+class Game_SelfSwitches < Hash; end
+$game_switches = Game_Switches.new
+$game_variables = Game_Variables.new([nil, 5])
+$game_self_switches = Game_SelfSwitches.new(false)
 $game_troop = Struct.new(:members, :enemies).new(*[[Game_Enemy.new, Game_Enemy.new]] * 2)
 $data_items = [nil, Item.new(1, 'Potion'), Item.new(2, '')]
 $data_weapons = [nil, Item.new(1, 'Sword')]
@@ -311,6 +315,20 @@ Input.script = [[:F8], [:B], [:B]]
 Input.update
 Graphics.update
 is('F8 still opens the menu when a game replaces Input.update', [$sprite.nil?, C.open], [false, false])
+Graphics.update
+$game_variables[1] = 20
+$game_variables[1] = 21
+$game_variables[1] = 21
+$game_switches[1] = false
+$game_self_switches[[1, 7, 'A']] = true
+is('the game\'s changes are kept, newest first', C.changes, [[:self, [1, 7, 'A'], false, 1], [:switches, 1, true, 1], [:variables, 1, 20, 2]])
+40.times { |n| $game_switches[1] = n.even? }
+is('one that never rests comes last', C.changes.map(&:first), %i[self variables switches])
+labels = C::Menu.new.page('Recent changes').map { |r| r[:label] }
+is('and they are listed by name', labels, ['Map 1 event 7: self switch A', 'Variable 1 Coins (was 20, 2 times)', 'Switch 1 Door (41 times)'])
+$game_switches = Game_Switches.new
+Graphics.update
+is('a loaded save starts the list again', C.changes, [])
 $game_party = nil
 Input.script = [[:F8]]
 Input.update
