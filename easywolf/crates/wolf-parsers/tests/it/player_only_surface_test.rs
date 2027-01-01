@@ -235,7 +235,6 @@ fn affirmative_claims(content: &str) -> Vec<String> {
 fn the_public_texts_describe_a_player() {
     let root = workspace_root();
     let texts = [
-        "README.md",
         "crates/wolf-web/index.html",
     ];
     let mut offenders = Vec::new();

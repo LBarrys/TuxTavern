@@ -40,7 +40,7 @@ shellcheck pmjs/tools/pmjs.sh tools/apk.sh
 ```
 
 `mkxp-z/` is mkxp-z's `dev` branch at the commit in `mkxp-z/git-hash`, without `macos/`, `windows/`,
-`tests/` and the CJK font; TuxTavern's changes to it are ordinary commits (Wayland only; the system's
+`tests/`, the README and the CJK font; TuxTavern's changes to it are ordinary commits (Wayland only; the system's
 libraries only, but for SDL_sound, theoraplay and Ruby 3.1; no HTTPS: see `src/meson.build`). Port upstream commits with `git format-patch -1 HASH --stdout | git apply --3way
 --directory=mkxp-z`, and move `git-hash` on when catching up. `make mkxp-z` builds it into
 `BUILD/mkxp-z/stage`, which `make install` and `apk.sh -m` install as `lib/mkxp-z`, where the launcher
@@ -49,7 +49,7 @@ development files are installed and writes that Ruby's library folders to `loadp
 `lib/rgss/ruby32.rb` puts back what Ruby 3.2 removed (`Fixnum`, `File.exists?`, `Object#=~`, taint).
 
 `easywolf/` is EasyWolf's `master` at the commit in `easywolf/git-hash`: the crates the desktop player
-needs, without the Android and web players, the game exporter (`--pack`, `wolf-packer`), tools, docs and CI, and without winit's X11 code, plus the
+needs, without the Android and web players, the game exporter (`--pack`, `wolf-packer`), tools, docs, READMEs and CI, and without winit's X11 code, plus the
 fixes TuxTavern took from later commits (`git log -- easywolf`). TuxTavern's
 changes: Wayland only (no X11 in winit, softbuffer or `event_loop`, no arboard on Linux), cpal's
 PulseAudio output, pictures smoothed at fractional scales (`ScaleFilter::Auto`) and text drawn at the

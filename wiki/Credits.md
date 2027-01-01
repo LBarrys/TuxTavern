@@ -2,7 +2,7 @@
 
 - MV and MZ run on [PMJS](https://github.com/bbbreaddd/pmjs) (bread), here with rpgm's changes.
 - XP, VX and VX Ace run on [mkxp-z](https://github.com/mkxp-z/mkxp-z) (Ancurio, Splendide Imaginarius,
-  white-axe); TuxTavern extends its `win32_wrap.rb` and `kgl2_wrap.rb`.
+  white-axe, Struma, Savordez, Aeodyn, Eblo); TuxTavern extends its `win32_wrap.rb` and `kgl2_wrap.rb`.
 - WOLF RPG Editor games run on [EasyWolf](https://github.com/Mysterken/EasyWolf) (Mysterken); see
   `easywolf/CREDITS.md` for its own. The editor is by SmokingWOLF, who has no part in either.
 - The launcher comes from rpgm, based on

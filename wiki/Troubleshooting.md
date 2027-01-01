@@ -23,6 +23,8 @@ started `tt` from.
 | Symptom | Fix |
 |---|---|
 | Missing graphics or sounds (XP/VX/VX Ace) | Install the game's RTP: see [Running games](Running-games.md#rtp-missing-graphics-or-sounds) |
+| No music in an XP/VX/VX Ace game with MIDI (`.mid`) music | MIDI needs a SoundFont (`.sf2`; Alpine: `soundfont-timgm`). Name it in a `mkxp.json` in the game's folder: `{ "midiSoundFont": "/path/to/file.sf2" }` |
+| No sound from `.wma` files (XP/VX/VX Ace) | mkxp-z can't play them: convert them to `.ogg` under the same name |
 | Boxes instead of symbols in MV/MZ text | Install DejaVu: `font-dejavu` (Alpine), `fonts-dejavu` (Debian, Ubuntu), `dejavu-sans-fonts` (Fedora) or `ttf-dejavu` (Arch), or any font with those symbols |
 | MV pictures tinted wrongly | `PMJS_PICTURE_NATIVE_TINT=0` tints them as NW.js does (slow when re-tinted every frame) |
 | Garbled Japanese file names | Node.js needs full ICU data: Alpine `apk add icu-data-full` |
