@@ -20,7 +20,8 @@ TUXTAVERN_KEYS=wasd
 | `TUXTAVERN_KEYS` | MV/MZ | Extra keys: `wasd`, or `w=up,e=ok,q=cancel,...`. XP/VX/VX Ace: use mkxp-z's F1 menu |
 | `TUXTAVERN_BACKUPS=N` | all | How many [copies of the saves](Running-games.md#save-backups) to keep (default 10, `0`: none) |
 | `TUXTAVERN_SANDBOX=1` | all | As `--sandbox`: [no network, none of your files](Running-games.md#sandbox) |
-| `TUXTAVERN_SCREENSHOTS` | RPG Maker | F12 saves a screenshot: `1` for `~/Pictures`, or a folder. In WOLF games F12 returns to the title |
+| `TUXTAVERN_SCREENSHOTS` | RPG Maker | Where F12 saves screenshots: a folder (default `~/Pictures`), or `0` to turn them off. In WOLF games F12 returns to the title |
+| `TUXTAVERN_TRANSLATE=COMMAND` | all | Translate the [cheat menu's names](Cheat-menu.md#names-in-english) with your own program instead of Google |
 | `TUXTAVERN_SKIP=name,...` | RPG Maker | Plugins (MV/MZ) or scripts (XP/VX/VX Ace) to leave out, e.g. one that builds HTML |
 | `TUXTAVERN_OVERRIDES` | MV/MZ | Read a mod's files instead of the game's: `data:.json=.pack` reads `data/X.pack` instead of `data/X.json` when present |
 | `TUXTAVERN_SAVE_DIRS=folder,...` | MV/MZ | Other folders the game saves in; they are kept in `save/` with the rest |

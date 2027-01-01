@@ -310,8 +310,14 @@ async function main(argv) {
 
   // MV/MZ on PMJS. Saves go to the game's save folder, where NW.js keeps them; PMJS's asset
   // cache to ours.
-  const shots = env.TUXTAVERN_SCREENSHOTS === '1' ? `${env.HOME}/Pictures` : env.TUXTAVERN_SCREENSHOTS || '';
+  const shotsIn = env.TUXTAVERN_SCREENSHOTS || '';
+  const shots = shotsIn === '0' ? '' : shotsIn === '' || shotsIn === '1' ? `${env.HOME}/Pictures` : shotsIn;
+  // A sandboxed game's go to the home folder it has there, unless the player names a folder.
+  const shotsShared = shots && shotsIn ? [shots] : [];
   const shotName = () => gameTitle().replace(/\//g, '_');
+  // English names for the F8 menu, and what asks for more: not from a sandbox, which has no network.
+  const names = `${data}/names/${shotName().slice(0, 60)}.tsv`;
+  const translator = sandbox ? '' : fs.realpathSync(`${lib}/translate.js`);
   function runPmjs() {
     if (!pmjs) die(`MV/MZ games need pmjs (${pmjsHint()} in a TuxTavern checkout)`);
     if (test) warn('-T works for XP/VX/VX Ace and WOLF games only');
@@ -342,7 +348,7 @@ async function main(argv) {
     if (exec(...pmjsCommand(['prepare', ...prepare]), { wait: true, stdio: [0, 2, 2] }) !== 0) throw new Exit(1);
     env.SDL_VIDEODRIVER = 'wayland';
     const [command, args] = pmjsCommand(['run', '--game', dir, ...state, '--save-root', `${dir}/save`]);
-    return exec(command, args, { sandbox: boxed({ write: [`${cache}/assets`, ...(shots ? [shots] : [])], read: [cache],
+    return exec(command, args, { sandbox: boxed({ write: [`${cache}/assets`, ...shotsShared], read: [cache],
       tools: [command, pmjs, env.PMJS_NODE && !env.PMJS_NODE.includes('/') ? which(env.PMJS_NODE) : env.PMJS_NODE || process.execPath] }) });
   }
 
@@ -354,7 +360,7 @@ async function main(argv) {
     // User scripts run once the game's plugins have loaded, as plugin scripts do (global scope), and
     // before the cheat menu hooks in, so they cannot undo it.
     if (user) out += `PMJS.phases.on("afterGuestPlugins", "tuxtavern.user", function () {\n\t[${user}].forEach(function (u) {\n\t\ttry {\n\t\t\t(0, eval)(u.source + "\\n//# sourceURL=" + u.file);\n\t\t\tconsole.log("tt: " + u.file + " ran");\n\t\t} catch (e) {\n\t\t\tconsole.log("tt: " + u.file + " failed: " + (e && e.stack || e));\n\t\t}\n\t});\n});\n`;
-    if (cheat) out += pmjsInstall('cheats', 'editor', { editor: 'editor.js', cheats: 'pmjs-cheats.js' });
+    if (cheat) out += pmjsInstall('cheats', `editor, ${json({ names: [...require(`${lib}/translate.js`).load(names)], translator: translator && [process.execPath, translator, names], google: !env.TUXTAVERN_TRANSLATE })}`, { editor: 'editor.js', cheats: 'pmjs-cheats.js' });
     if (shots) out += pmjsInstall('screenshots', `${json(shots)}, ${json(title())}`, { shots: 'pmjs-screenshot.js' });
     if (keys) out += pmjsInstall('keys', json(keys), { keys: 'pmjs-keys.js' });
     return out;
@@ -455,14 +461,14 @@ async function main(argv) {
       try { fs.writeFileSync(`${conf}/mkxp.json`, `{\n\t${keys}\n}\n`); } catch { die(`cannot write ${conf}/mkxp.json`); }
     }
     Object.assign(env, { SDL_VIDEODRIVER: 'wayland', SRCDIR: conf, TUXTAVERN_SHIM_DIR: `${lib}/rgss`, TUXTAVERN_RGSS_VERSION: String(rgss), TUXTAVERN_CHEAT: cheat,
-      TUXTAVERN_SCREENSHOTS: shots, TUXTAVERN_SHOT_NAME: shots && shotName() });
-    return exec(mkxpz, test ? ['test'] : [], { cwd: conf, sandbox: boxed({ cwd: conf, write: shots ? [shots] : [], read: [conf, rtp, path.dirname(mkxpz)] }) });
+      TUXTAVERN_SCREENSHOTS: shots, TUXTAVERN_SHOT_NAME: shots && shotName(), TUXTAVERN_NAMES: names, TUXTAVERN_TRANSLATOR: translator });
+    return exec(mkxpz, test ? ['test'] : [], { cwd: conf, sandbox: boxed({ cwd: conf, write: shotsShared, read: [conf, rtp, path.dirname(mkxpz), names] }) });
   }
   if (engine === 'wolf') {
     if (!easywolf) die(`WOLF RPG Editor games need EasyWolf (${easywolfHint()} in a TuxTavern checkout)`);
     // Test_Of_Main: Game.exe's own argument for the editor's test play.
-    env.TUXTAVERN_CHEAT = cheat;
-    return exec(easywolf, [game, ...(test ? ['Test_Of_Main'] : [])], { sandbox: boxed({ read: [path.dirname(easywolf)] }) });
+    Object.assign(env, { TUXTAVERN_CHEAT: cheat, TUXTAVERN_NAMES: names, TUXTAVERN_TRANSLATOR: translator });
+    return exec(easywolf, [game, ...(test ? ['Test_Of_Main'] : [])], { sandbox: boxed({ read: [path.dirname(easywolf), names] }) });
   }
   die(`no RPG Maker XP/VX/VX Ace/MV/MZ or WOLF RPG Editor game found in ${game}`);
 }

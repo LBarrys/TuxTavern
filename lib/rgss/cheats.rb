@@ -282,6 +282,68 @@ module RpgmCheats
     @maps ||= (load_data("Data/MapInfos.#{ext}") rescue {}).sort.map { |id, info| [id, info.name] }
   end
 
+  # English for names, where the player had them translated: TUXTAVERN_NAMES, which lib/translate.js
+  # writes. For the menu only.
+  def self.plain(name)
+    s = name.to_s.dup.force_encoding('UTF-8')
+    s.valid_encoding? ? s.strip : ''
+  end
+
+  def self.english
+    @english ||= {}.tap { |h| learn(File.binread(ENV['TUXTAVERN_NAMES'].to_s), h) rescue nil }
+  end
+
+  # Takes "name<tab>English" lines; returns the last other one.
+  def self.learn(text, into = english)
+    said = nil
+    text.dup.force_encoding('UTF-8').each_line do |line|
+      name, english = line.chomp.split("\t", 2)
+      english.to_s.empty? ? said = name : into[name] = english
+    end
+    said
+  end
+
+  def self.tr(name)
+    english[plain(name)] || name
+  end
+
+  # The names the menu lists, as the game's files have them: not one the player typed.
+  def self.names
+    lists = [*kinds.values.map(&:first), $data_actors].map { |list| list.to_a.compact.map(&:name) }
+    all = lists + [$data_system.switches, $data_system.variables, maps.map(&:last)]
+    all.flatten.compact.map { |n| plain(n) }.reject(&:empty?).uniq
+  end
+
+  # Some are neither in English letters nor translated, and lib/translate.js can be asked.
+  def self.untranslated?
+    return false if ENV['TUXTAVERN_TRANSLATOR'].to_s.empty?
+    names.any? { |n| n =~ /[[:alpha:]&&[^a-zA-Z]]/ && !english[n] }
+  end
+
+  def self.translate
+    return if @job
+    @answer = ''.b
+    @job = IO.popen(['node', ENV['TUXTAVERN_TRANSLATOR'], ENV['TUXTAVERN_NAMES']], 'r+b')
+    @job.write(names.join("\n").b + "\n")
+    @job.close_write
+    nil
+  rescue SystemCallError => e
+    @job = nil
+    "Not translated: #{e.message}"
+  end
+
+  # Once a frame: what the translation said when it is done, else nil.
+  def self.translated
+    return unless @job
+    loop { @answer << @job.read_nonblock(65_536) }
+  rescue IO::WaitReadable
+    nil
+  rescue EOFError
+    @job.close
+    @job = nil
+    learn(@answer) || 'Not translated.'
+  end
+
   def self.here
     [$game_map.map_id, $game_player.x, $game_player.y]
   end
@@ -368,8 +430,8 @@ module RpgmCheats
       c = RpgmCheats
       rows = []
       c.party.each do |a|
-        rows << toggle("God mode: #{a.name}", c.god.include?(a.id)) { |on| c.set_god(a, on) }
-        rows << number("Level: #{a.name}", a.level, 1) { |n| c.set_level(a, n) }
+        rows << toggle("God mode: #{c.tr(a.name)}", c.god.include?(a.id)) { |on| c.set_god(a, on) }
+        rows << number("Level: #{c.tr(a.name)}", a.level, 1) { |n| c.set_level(a, n) }
       end
       rows << number('Gold', $game_party.gold, 100) { |n| $game_party.gain_gold(n - $game_party.gold) }
       rows << toggle('No clip', c.noclip) { |on| c.noclip = on }
@@ -384,6 +446,9 @@ module RpgmCheats
       rows << entry('Save', nil, ok: -> { @note = c.save ? 'Close the menu to save.' : 'Save from the map.' })
       c.kinds.each_key { |k| rows << entry("#{k} >", nil, ok: -> { push(k) }) }
       ['Switches', 'Variables', 'Recent changes', 'Teleport'].each { |k| rows << entry("#{k} >", nil, ok: -> { push(k) }) }
+      if c.untranslated?
+        rows << entry("Translate names to English#{' (Google)' if ENV['TUXTAVERN_TRANSLATE'].to_s.empty?}", nil, ok: -> { @note = c.translate || 'Translating...' })
+      end
       rows
     end
 
@@ -393,7 +458,7 @@ module RpgmCheats
       when :main then main
       when 'Switches', 'Variables'
         names = $data_system.send(name.downcase) || []
-        (1...names.size).map { |id| value_row(name == 'Switches' ? :switches : :variables, id, format('%04d %s', id, names[id])) }
+        (1...names.size).map { |id| value_row(name == 'Switches' ? :switches : :variables, id, format('%04d %s', id, c.tr(names[id]))) }
       when 'Recent changes'
         c.changes.map do |kind, id, from, times|
           if kind == :self
@@ -404,7 +469,7 @@ module RpgmCheats
           notes = []
           notes << "was #{from.inspect[0, 24]}" if kind == :variables
           notes << "#{times} times" if times > 1
-          label = format('%s %d %s', kind == :switches ? 'Switch' : 'Variable', id, names[id])
+          label = format('%s %d %s', kind == :switches ? 'Switch' : 'Variable', id, c.tr(names[id]))
           value_row(kind, id, notes.empty? ? label : "#{label} (#{notes.join(', ')})")
         end
       when 'Teleport'
@@ -413,11 +478,11 @@ module RpgmCheats
         c.spots.each_with_index do |(m, sx, sy), i|
           rows << entry("Spot #{i + 1}: map #{m} (#{sx}, #{sy})", nil, ok: -> { c.teleport(m, sx, sy); @note = 'Close the menu to go.' })
         end
-        rows + c.maps.map { |id, n| entry(format('%03d %s', id, n), nil, ok: -> { @note = c.teleport(id) ? 'Close the menu to go.' : 'Map not found.' }) }
+        rows + c.maps.map { |id, n| entry(format('%03d %s', id, c.tr(n)), nil, ok: -> { @note = c.teleport(id) ? 'Close the menu to go.' : 'Map not found.' }) }
       else
         list, kind = c.kinds[name]
         (1...list.size).select { |id| list[id] && !list[id].name.to_s.empty? }.map do |id|
-          number(list[id].name, c.count(list, kind, id), 1) { |n| c.set_count(list, kind, id, n) }
+          number(c.tr(list[id].name), c.count(list, kind, id), 1) { |n| c.set_count(list, kind, id, n) }
         end
       end
     end
@@ -481,6 +546,10 @@ module RpgmCheats
       @sprite.z = 100_000
       @sprite.bitmap = Bitmap.new(Graphics.width, Graphics.height)
       loop do
+        if (said = RpgmCheats.translated)
+          @note = said
+          @rows = nil
+        end
         draw
         Graphics.update
         Input.update

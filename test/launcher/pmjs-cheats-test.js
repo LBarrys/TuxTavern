@@ -528,6 +528,41 @@ f8();
 is('a failing menu closes, and the game goes on', [menu.open, w.SceneManager._scene.updates], [false, updates + 1]);
 is('saying why', /^tt: the F8 menu closed after an error: Error: broken/.test(logged[0]), true);
 w.$gameParty.gold = gold;
+
+// English names, for the menu only: what is known from the start, then what lib/translate.js gives.
+w.$dataItems = [null, { id: 1, name: '剣' }, { id: 2, name: '盾 ' }];
+w.$dataMapInfos = [null, { id: 1, name: '町' }];
+let asked = null;
+hero._name = 'Жанна';
+w.require = () => ({ execFile: (file, args, options, done) => {
+  asked = { file, args, done };
+  return { stdin: { on() {}, end: text => { asked.names = text.split('\n'); } } };
+} });
+f8();
+const offer = 'Translate names to English (Google)';
+is('without a translator the menu does not offer one', texts().includes(offer), false);
+f8();
+const named = install(w, editor, { names: [['剣', 'Sword']], translator: ['node', 'translate.js', 'names.tsv'], google: true });
+const open2 = () => { keys[keys.length - 1]({ key: 'F8', keyCode: 119 }); frame(); };
+keys.splice(0, keys.length - 1);
+open2();
+while (!(texts()[0] || '').startsWith('Cheats')) frame('cancel');
+to(offer);
+frame('ok');
+is('it is asked for the names, as the game has them', [asked.file, asked.args, ['剣', '盾', '町', 'Door'].every(n => asked.names.includes(n))], ['node', ['translate.js', 'names.tsv'], true]);
+is('a name the player typed is not sent', asked.names.includes('Жанна'), false);
+is('the game goes on meanwhile', texts()[texts().length - 1], 'Translating...');
+asked.done(null, '剣\tSword\n盾\tShield\n町\tTown\nNames translated: 2.\n');
+is('it says how it went', [texts()[texts().length - 1], texts().includes(offer)], ['Names translated: 2.', false]);
+to('Items >');
+frame('ok');
+is('the lists are in English', texts().filter(t => t === 'Sword' || t === 'Shield'), ['Sword', 'Shield']);
+is("and the game's own names are not changed", w.$dataItems[2].name, '盾 ');
+open2();
+is('the menu is shut', named.open, false);
+const e = { isAlive: () => true, name: () => '剣 B', originalName: () => '剣', param: () => 1 };
+w.Scene_Battle = SceneMap; w.BattleManager = { _phase: 'input' }; w.$gameTroop = { members: () => [e] };
+is("an enemy keeps its letter", editor.model(w).enemies()[0].name, 'Sword B');
 console.log = log;
 
 process.exit(failed ? 1 : 0);

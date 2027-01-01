@@ -3,6 +3,9 @@
 //! open.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
+use std::thread::JoinHandle;
 
 use winit::keyboard::KeyCode;
 use wolf_core::collision::is_empty_tile;
@@ -12,7 +15,7 @@ use wolf_render::Color;
 use wolf_render::overlay::{OverlayCanvas, ui_scale};
 
 use super::DesktopApp;
-use crate::values;
+use crate::values::{self, Names};
 
 /// The game's speeds, in ticks run for two that are due.
 const SPEEDS: [(u32, &str); 6] = [
@@ -54,6 +57,7 @@ enum Act {
     Open(Page),
     NoClip,
     Speed,
+    Translate,
     /// A whole number of the game's, by its number ([`values`]).
     Number(i32),
     Map(u32),
@@ -107,6 +111,30 @@ pub(super) struct Cheats {
     /// Every value when the menu was last closed, and those the game has changed since.
     before: HashMap<i32, DbCell>,
     changes: Vec<(i32, DbCell)>,
+    /// English for the game's names, and the command that gives more, if it may be asked.
+    names: Names,
+    translator: Vec<String>,
+    translating: Option<JoinHandle<std::io::Result<String>>>,
+}
+
+/// Runs `command` with `names` as its input, a line each; returns what it writes.
+fn ask(command: &[String], names: &str) -> std::io::Result<String> {
+    let (program, args) = command.split_first().ok_or(std::io::ErrorKind::NotFound)?;
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    // Dropped once written, which ends the command's input.
+    if let Some(mut input) = child.stdin.take() {
+        input.write_all(names.as_bytes())?;
+    }
+    let mut answer = String::new();
+    if let Some(mut output) = child.stdout.take() {
+        output.read_to_string(&mut answer)?;
+    }
+    child.wait()?;
+    Ok(answer)
 }
 
 fn shown(value: &DbCell) -> String {
@@ -173,6 +201,51 @@ impl DesktopApp {
     /// Turns the cheat menu on or off.
     pub fn allow_cheats(&mut self, allowed: bool) {
         self.cheats.allowed = allowed;
+    }
+
+    /// Gives the menu `known` English names (`name<tab>English` lines), and the command that
+    /// translates more; none, and it does not offer to.
+    pub fn set_cheat_names(&mut self, known: &str, translator: Vec<String>) {
+        self.cheats.names.learn(known);
+        self.cheats.translator = translator;
+    }
+
+    fn lacks_names(&self) -> bool {
+        !self.cheats.translator.is_empty()
+            && values::names(&self.host.events.world.databases)
+                .iter()
+                .any(|name| self.cheats.names.lacks(name))
+    }
+
+    fn translate_names(&mut self) {
+        "Translating...".clone_into(&mut self.cheats.note);
+        if self.cheats.translating.is_some() {
+            return;
+        }
+        let mut names = String::new();
+        for name in values::names(&self.host.events.world.databases) {
+            names.push_str(&name);
+            names.push('\n');
+        }
+        let command = self.cheats.translator.clone();
+        self.cheats.translating = Some(std::thread::spawn(move || ask(&command, &names)));
+    }
+
+    /// Takes the translation in once it is done.
+    pub(super) fn take_translation(&mut self) {
+        if !(self.cheats.translating.as_ref()).is_some_and(JoinHandle::is_finished) {
+            return;
+        }
+        let answer = self.cheats.translating.take().map(JoinHandle::join);
+        self.cheats.note = match answer {
+            Some(Ok(Ok(text))) => self.cheats.names.learn(&text).unwrap_or_default(),
+            Some(Ok(Err(why))) => format!("Not translated: {why}"),
+            _ => "Not translated.".to_owned(),
+        };
+        if self.cheats.open {
+            self.list_cheats();
+            self.request_redraw();
+        }
     }
 
     fn cheat_value(&self, raw: i32) -> Option<DbCell> {
@@ -251,14 +324,14 @@ impl DesktopApp {
     fn value_rows(&self, list: Vec<i32>) -> Vec<Row> {
         let databases = &self.host.events.world.databases;
         list.into_iter()
-            .filter_map(|raw| self.value_row(raw, values::name(databases, raw)))
+            .filter_map(|raw| self.value_row(raw, values::name(&self.cheats.names, databases, raw)))
             .collect()
     }
 
     fn main_rows(&self) -> Vec<Row> {
         let speed = SPEEDS.get(self.cheats.speed()).map_or("", |s| s.1);
         let open = |label: &str, page| Row::new(label, ">", Act::Open(page));
-        vec![
+        let mut rows = vec![
             Row::new(
                 "Walk through walls",
                 if self.cheats.no_clip { "on" } else { "off" },
@@ -271,7 +344,14 @@ impl DesktopApp {
             open("Database", Page::Types),
             open("Find a value", Page::Everything),
             open("Teleport", Page::Maps),
-        ]
+        ];
+        if self.lacks_names() {
+            let own = std::env::var_os("TUXTAVERN_TRANSLATE").is_some_and(|line| !line.is_empty());
+            let with = if own { "" } else { " (Google)" };
+            let label = format!("Translate names to English{with}");
+            rows.push(Row::new(label, "", Act::Translate));
+        }
+        rows
     }
 
     fn change_rows(&self) -> Vec<Row> {
@@ -280,7 +360,7 @@ impl DesktopApp {
             .changes
             .iter()
             .filter_map(|(raw, old)| {
-                let name = values::name(databases, *raw);
+                let name = values::name(&self.cheats.names, databases, *raw);
                 self.value_row(*raw, format!("{name} (was {})", shown(old)))
             })
             .collect()
@@ -293,7 +373,10 @@ impl DesktopApp {
             .filter_map(|id| {
                 let name = databases.data_name(DbKind::System, values::MAP_TYPE, id)?;
                 let map = u32::try_from(id).ok()?;
-                (!name.is_empty()).then(|| Row::new(format!("{id} {name}"), "", Act::Map(map)))
+                (!name.is_empty()).then(|| {
+                    let name = self.cheats.names.of(name);
+                    Row::new(format!("{id} {name}"), "", Act::Map(map))
+                })
             })
             .collect()
     }
@@ -309,7 +392,7 @@ impl DesktopApp {
             Page::Types => (0..databases.type_count(DbKind::Variable))
                 .map(|ty| {
                     Row::new(
-                        values::type_name(databases, ty),
+                        values::type_name(&self.cheats.names, databases, ty),
                         ">",
                         Act::Open(Page::Rows(ty)),
                     )
@@ -318,12 +401,16 @@ impl DesktopApp {
             Page::Rows(ty) => (0..databases.row_count(DbKind::Variable, ty).unwrap_or(0))
                 .map(|row| {
                     let open = Act::Open(Page::Fields(ty, row));
-                    Row::new(values::row_name(databases, ty, row), ">", open)
+                    Row::new(
+                        values::row_name(&self.cheats.names, databases, ty, row),
+                        ">",
+                        open,
+                    )
                 })
                 .collect(),
             Page::Fields(ty, row) => (0..databases.field_count(DbKind::Variable, ty).unwrap_or(0))
                 .filter_map(|field| {
-                    let label = values::field_name(databases, ty, field);
+                    let label = values::field_name(&self.cheats.names, databases, ty, field);
                     self.value_row(values::cell(ty, row, field)?, label)
                 })
                 .collect(),
@@ -366,6 +453,7 @@ impl DesktopApp {
             Act::NoClip | Act::Speed => self.adjust_cheat(true, 1),
             Act::Number(raw) => self.cheats.typing = Some(Typing::Number(raw, String::new())),
             Act::Map(map) => self.teleport(map),
+            Act::Translate => self.translate_names(),
         }
     }
 
@@ -743,6 +831,40 @@ mod tests {
             labels(app),
             ["Search", "0 Owned Items / 1 / 0 Owned Quantity (was 3)"]
         );
+    }
+
+    #[test]
+    fn names_are_shown_in_english_once_translated() {
+        let mut rig = with_data("cheats-names");
+        let app = &mut rig.app;
+        let mut system = test_system_database();
+        system.types[0].data[0].name = wolf_parsers::WolfString::new("町");
+        app.host.events.world.databases = Databases::new(None, Some(test_database()), Some(system));
+        press(app, KeyCode::F8);
+        let row = "Translate names to English (Google)";
+        assert!(!labels(app).contains(&row.to_owned()), "nothing to ask");
+        press(app, KeyCode::F8);
+        let script = "grep 町 >/dev/null && printf '町\\tTown\\nDone.\\n'";
+        let command = ["sh", "-c", script].map(str::to_owned).to_vec();
+        app.set_cheat_names("Price\tCost\n", command);
+        press(app, KeyCode::F8);
+        open(app, row);
+        while app.cheats.translating.is_some() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            app.run_ticks(1, Instant::now());
+        }
+        assert_eq!(app.cheats.note, "Done.");
+        assert!(!labels(app).contains(&row.to_owned()), "all are translated");
+        open(app, "Teleport");
+        assert!(
+            labels(app).contains(&"0 Town".to_owned()),
+            "{:?}",
+            labels(app)
+        );
+        press(app, KeyCode::Escape);
+        open(app, "Find a value");
+        let price = "1 Items / 1 / 1 Cost".to_owned();
+        assert!(labels(app).contains(&price), "known from the start");
     }
 
     #[test]

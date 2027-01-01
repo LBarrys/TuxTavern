@@ -75,6 +75,31 @@ L then locks a number, such as HP, until the game is closed.
 Changing numbers you don't know can break a game's story: [save backups](Running-games.md#save-backups)
 help.
 
+## Names in English
+
+For games whose items, switches, variables or maps are named in another language. Only the menu changes:
+the game's own text and your saves stay as they are.
+
+1. Be online, open the menu and choose **Translate names to English (Google)**, the last row. It is there
+   only when the game has such names.
+2. Wait for "Names translated". A thousand names take a few seconds.
+
+| | |
+|---|---|
+| What is sent | The names the menu lists, to Google Translate, and only when you choose the row. Nothing from your saves, such as a name you typed |
+| Kept in | `~/.local/share/tuxtavern/names/GAME.tsv`: each name, a tab, its English. Used from then on, also offline |
+| A wrong translation | Correct it in that file and start the game again. Delete the line to have it translated again |
+| After a game update | The row comes back if there are new names |
+| Search | Finds the English names |
+| `--sandbox` | Can't translate, having no network, but shows what was translated without it |
+
+To use another translator, such as one that works offline, set `TUXTAVERN_TRANSLATE` to a command. It gets
+the names on its input, one a line, and must write the English of each, in the same order:
+
+```sh
+TUXTAVERN_TRANSLATE="my-translator --from ja --to en" tt GAME
+```
+
 ## What is kept
 
 Cheat settings that should last (god mode, no clip, speeds, no random battles, locks) are stored in the save, on the player, and come back when you load it. They use the same names as rpgm, so saves made

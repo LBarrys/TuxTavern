@@ -1276,6 +1276,7 @@ impl DesktopApp {
     /// was scheduled for `first_due`.
     fn run_ticks(&mut self, ticks: u32, first_due: Instant) {
         self.ticks_run = self.ticks_run.saturating_add(ticks);
+        self.take_translation();
         // The modal holds the game still: no tick, so neither the event VM nor a timer advances.
         // The ticks that were due are dropped, not caught up on after it closes.
         // So does a window out of focus under `pause_on_unfocus`.

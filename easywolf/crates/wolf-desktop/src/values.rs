@@ -3,6 +3,7 @@
 //! commands use for it: `2_000_000 + n` a variable, `3_000_000 + n` a string,
 //! `1_100_000_000 + type * 1_000_000 + row * 100 + field` a cell.
 
+use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, Write};
 
 use wolf_core::database::DbAddress;
@@ -24,6 +25,64 @@ const SCOPE: EventScope = EventScope {
     map_id: 0,
     event_id: 0,
 };
+
+/// English for the names the game's maker gave, where the player had them translated.
+#[derive(Debug, Default)]
+pub struct Names(HashMap<String, String>);
+
+impl Names {
+    /// Takes `name<tab>English` lines; returns the last other one.
+    pub fn learn(&mut self, text: &str) -> Option<String> {
+        let mut said = None;
+        for line in text.lines() {
+            match line.split_once('\t') {
+                Some((name, english)) if !english.is_empty() => {
+                    self.0.insert(name.to_owned(), english.to_owned());
+                }
+                _ => said = Some(line.to_owned()),
+            }
+        }
+        said
+    }
+
+    /// The English for `name`, or `name` itself.
+    pub fn of(&self, name: String) -> String {
+        self.0.get(name.trim()).cloned().unwrap_or(name)
+    }
+
+    /// Whether `name` is neither in English letters nor translated.
+    pub fn lacks(&self, name: &str) -> bool {
+        name.chars().any(|c| c.is_alphabetic() && !c.is_ascii()) && !self.0.contains_key(name)
+    }
+}
+
+/// The names of all values and maps, as the game has them.
+pub fn names(databases: &Databases) -> BTreeSet<String> {
+    let mut all = BTreeSet::new();
+    let mut add = |name: Option<String>| {
+        if let Some(name) = name.as_deref().map(str::trim)
+            && !name.is_empty()
+            && !name.contains(['\n', '\t'])
+        {
+            all.insert(name.to_owned());
+        }
+    };
+    for ty in BANK_TYPES.chain([STRING_TYPE, MAP_TYPE]) {
+        for row in 0..databases.row_count(DbKind::System, ty).unwrap_or(0) {
+            add(databases.data_name(DbKind::System, ty, row));
+        }
+    }
+    for ty in 0..databases.type_count(DbKind::Variable) {
+        add(databases.type_name(DbKind::Variable, ty));
+        for row in 0..databases.row_count(DbKind::Variable, ty).unwrap_or(0) {
+            add(databases.data_name(DbKind::Variable, ty, row));
+        }
+        for field in 0..databases.field_count(DbKind::Variable, ty).unwrap_or(0) {
+            add(databases.field_name(DbKind::Variable, ty, field));
+        }
+    }
+    all
+}
 
 fn raw(number: usize) -> i32 {
     i32::try_from(number).unwrap_or(i32::MAX)
@@ -100,11 +159,12 @@ pub fn set_int(variables: &mut VariableStore, databases: &mut Databases, raw: i3
     }
 }
 
-/// What the game's maker called the value `raw`, after its number as the editor shows it.
-pub fn name(databases: &Databases, raw: i32) -> String {
+/// What the game's maker called the value `raw`, in English if `names` has it, after its number as
+/// the editor shows it.
+pub fn name(names: &Names, databases: &Databases, raw: i32) -> String {
     let index = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
     let named = |number: String, name: Option<String>| match name {
-        Some(name) if !name.is_empty() => format!("{number} {name}"),
+        Some(name) if !name.is_empty() => format!("{number} {}", names.of(name)),
         _ => number,
     };
     match VarRef::decode(raw) {
@@ -130,35 +190,39 @@ pub fn name(databases: &Databases, raw: i32) -> String {
             );
             format!(
                 "{} / {} / {}",
-                type_name(databases, ty),
-                row_name(databases, ty, row),
-                field_name(databases, ty, field)
+                type_name(names, databases, ty),
+                row_name(names, databases, ty, row),
+                field_name(names, databases, ty, field)
             )
         }
         _ => raw.to_string(),
     }
 }
 
-fn or_number(name: Option<String>, number: usize) -> String {
+fn or_number(names: &Names, name: Option<String>, number: usize) -> String {
     match name {
-        Some(name) if !name.trim().is_empty() => format!("{number} {name}"),
+        Some(name) if !name.trim().is_empty() => format!("{number} {}", names.of(name)),
         _ => number.to_string(),
     }
 }
 
 /// The name of type `ty` of the changeable database, after its number.
-pub fn type_name(databases: &Databases, ty: usize) -> String {
-    or_number(databases.type_name(DbKind::Variable, ty), ty)
+pub fn type_name(names: &Names, databases: &Databases, ty: usize) -> String {
+    or_number(names, databases.type_name(DbKind::Variable, ty), ty)
 }
 
 /// The name of row `row` of type `ty`, after its number.
-pub fn row_name(databases: &Databases, ty: usize, row: usize) -> String {
-    or_number(databases.data_name(DbKind::Variable, ty, row), row)
+pub fn row_name(names: &Names, databases: &Databases, ty: usize, row: usize) -> String {
+    or_number(names, databases.data_name(DbKind::Variable, ty, row), row)
 }
 
 /// The name of field `field` of type `ty`, after its number.
-pub fn field_name(databases: &Databases, ty: usize, field: usize) -> String {
-    or_number(databases.field_name(DbKind::Variable, ty, field), field)
+pub fn field_name(names: &Names, databases: &Databases, ty: usize, field: usize) -> String {
+    or_number(
+        names,
+        databases.field_name(DbKind::Variable, ty, field),
+        field,
+    )
 }
 
 fn escape(text: &str) -> String {
@@ -215,7 +279,7 @@ pub fn read(
             Some(DbCell::Str(value)) => ('s', escape(&value)),
             None => continue,
         };
-        let name = escape(&name(&databases, raw));
+        let name = escape(&name(&Names::default(), &databases, raw));
         writeln!(out, "{raw}\t{kind}\t{value}\t{name}")?;
     }
     Ok(())
@@ -272,12 +336,18 @@ mod tests {
         let price = cell(1, 1, 1).unwrap();
         assert_eq!(price, 1_101_000_101);
         assert_eq!(get(&vars, &dbs, price), Some(DbCell::Int(8)));
-        assert_eq!(name(&dbs, price), "1 Items / 1 / 1 Price");
+        let mut english = Names::default();
+        assert_eq!(name(&english, &dbs, price), "1 Items / 1 / 1 Price");
+        assert!(names(&dbs).contains("Price"));
+        let said = english.learn("Price\tCost\n価格\tCost\nDone.\n");
+        assert_eq!(said.as_deref(), Some("Done."));
+        assert_eq!(name(&english, &dbs, price), "1 Items / 1 / 1 Cost");
+        assert!(english.lacks("剣") && !english.lacks("価格") && !english.lacks("HP"));
         set_int(&mut vars, &mut dbs, price, 99);
         set_int(&mut vars, &mut dbs, 2_100_003, 7);
         assert_eq!(get(&vars, &dbs, price), Some(DbCell::Int(99)));
         assert_eq!(get(&vars, &dbs, 2_100_003), Some(DbCell::Int(7)));
-        assert!(name(&dbs, 2_100_003).starts_with("V1-3"));
+        assert!(name(&english, &dbs, 2_100_003).starts_with("V1-3"));
         assert!(all(&dbs).contains(&price));
     }
 

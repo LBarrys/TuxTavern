@@ -259,6 +259,19 @@ fn registry_with_keys_files(
     Ok(())
 }
 
+/// Sets up the cheat menu as `tt` says in the environment: whether there is one (not with
+/// `--no-cheat`), the file of English names, and the script that translates more.
+fn set_up_cheats(app: &mut app::DesktopApp) {
+    app.allow_cheats(std::env::var_os("TUXTAVERN_CHEAT").is_some_and(|value| value == "1"));
+    let file = std::env::var("TUXTAVERN_NAMES").unwrap_or_default();
+    let known = std::fs::read_to_string(&file).unwrap_or_default();
+    let translator = match std::env::var("TUXTAVERN_TRANSLATOR") {
+        Ok(script) if !script.is_empty() => vec!["node".to_owned(), script, file],
+        _ => Vec::new(),
+    };
+    app.set_cheat_names(&known, translator);
+}
+
 /// Runs the desktop player with the command line `args` (the program name
 /// first, then the game and its options) reading the container formats of
 /// `registry`.
@@ -369,8 +382,7 @@ pub fn run(
         Preferences { session, store },
     );
     app.set_audio_links(audio_links);
-    // `tt` says so, unless it was started with --no-cheat.
-    app.allow_cheats(std::env::var_os("TUXTAVERN_CHEAT").is_some_and(|value| value == "1"));
+    set_up_cheats(&mut app);
     // `--load-state` and `--paused`, once the host has its saves, fonts and audio.
     app.apply_debug_launch(&command.debug)?;
     match shelf_loop {

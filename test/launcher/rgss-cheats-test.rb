@@ -329,6 +329,32 @@ is('and they are listed by name', labels, ['Map 1 event 7: self switch A', 'Vari
 $game_switches = Game_Switches.new
 Graphics.update
 is('a loaded save starts the list again', C.changes, [])
+
+# English names, for the menu only: from TUXTAVERN_NAMES, then from lib/translate.js.
+require 'tmpdir'
+Dir.mktmpdir do |dir|
+  offer = 'Translate names to English'
+  C.instance_variable_set(:@english, nil)
+  ENV['TUXTAVERN_NAMES'] = "#{dir}/names.tsv"
+  File.write(ENV['TUXTAVERN_NAMES'], "扉\tGate\n")
+  ENV['TUXTAVERN_TRANSLATE'] = 'sed s/金貨/coins/'
+  $data_system.switches[1] = '扉'.b
+  $data_system.variables[1] = '金貨'
+  listed = ->(page) { C::Menu.new.page(page).map { |r| r[:label] } }
+  is('a name known from the start is in English', listed['Switches'], ['0001 Gate'])
+  is('without a translator the menu does not offer one', listed[:main].include?(offer), false)
+  ENV['TUXTAVERN_TRANSLATOR'] = File.expand_path('../../lib/translate.js', __dir__)
+  is('with one it does', listed[:main].include?(offer), true)
+  C.party[0].instance_variable_set(:@name, 'Жанна')
+  is('a name the player typed is not sent', C.names.include?('Жанна'), false)
+  is('it starts', C.translate, nil)
+  said = nil
+  500.times { break if (said = C.translated); sleep 0.01 }
+  is('and says how it went', said, 'Names translated: 1.')
+  is('the lists are in English', listed['Variables'], ['0001 Coins'])
+  is("the game's own names are not changed", $data_system.variables[1], '金貨')
+  is('there is nothing left to offer', listed[:main].include?(offer), false)
+end
 $game_party = nil
 Input.script = [[:F8]]
 Input.update

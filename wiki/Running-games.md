@@ -64,6 +64,8 @@ MV and MZ games carry everything themselves.
 |---|---|
 | Saves | The game's own save folder, as on Windows |
 | Copies of saves | `~/.local/share/tuxtavern/backups/` |
+| Screenshots (F12; not in WOLF games) | `~/Pictures/`, or [a folder you choose](Settings.md) |
+| The cheat menu's [English names](Cheat-menu.md#names-in-english) | `~/.local/share/tuxtavern/names/` |
 | A sandboxed game's home folder | `~/.local/share/tuxtavern/sandbox/` |
 | RTPs, unpacked games | `~/.local/share/tuxtavern/` |
 | Prepared images and scripts | `~/.cache/tuxtavern/` (safe to delete; rebuilt on the next run) |
@@ -101,6 +103,8 @@ Saves are looked for in folders named `save`, `saves`, `savedata` or `userdata`,
 | Controllers | Those plugged in when it starts |
 
 - MV/MZ: a plugin that goes online finds no connection.
+- F12 screenshots go to `Pictures/` in the game's own home folder (`~/.local/share/tuxtavern/sandbox/`),
+  unless you set a folder.
 - A `tuxtavern.env` in the game's folder can't name other folders or programs, since the game could
   have written it. Set those in your shell.
 - WOLF: the settings made with F2 are kept apart from those of games outside the sandbox.
