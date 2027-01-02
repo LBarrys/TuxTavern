@@ -2,7 +2,7 @@
 
 Run the commands from the repository root. `pmjs/`, `mkxp-z/` and `easywolf/` are the engines, laid out
 as upstream, each with its own build system (CMake, Meson, Cargo); the root holds the launcher, `lib/`, the `Makefile` that
-drives them, `tools/apk.sh` and what both share.
+drives them, and what both share.
 
 ## Build
 
@@ -16,7 +16,7 @@ its CMake install writes over everything installed before it, so the launcher's 
 in [Installing.md](Installing.md). The native tests draw offscreen through EGL on Mesa's llvmpipe,
 with no display server.
 
-Alpine, as a package rebuilt and upgraded after each `git pull`: `doas sh tools/apk.sh` (installs
+Alpine, as a package rebuilt and upgraded after each `git pull`: `doas make apk` (installs
 `tuxtavern@busylinux`, signed with `/root/keys/local.rsa`, as BusyLinux's `update.sh` does). It installs
 its own list of build packages, and builds with `make install DESTDIR=... BUILD=...` outside the checkout.
 
@@ -36,15 +36,15 @@ configure with `-DFETCHCONTENT_SOURCE_DIR_PMJS_EFFEKSEER=DIR` (or `-DPMJS_EFFEKS
 (cd pmjs && cmake --preset dev && cmake --build --preset dev --parallel 4 && ctest --preset dev)
 (cd pmjs && npm ci && npm run lint && npm run licensing && npm test)
 node --test test/*.test.cjs
-shellcheck pmjs/tools/pmjs.sh tools/apk.sh
+shellcheck pmjs/tools/pmjs.sh && make -s apk-script | shellcheck -s sh -
 ```
 
 `mkxp-z/` is mkxp-z's `dev` branch at the commit in `mkxp-z/git-hash`, without `macos/`, `windows/`,
 `tests/`, the README and the CJK font; TuxTavern's changes to it are ordinary commits (Wayland only; the system's
 libraries only, but for SDL_sound, theoraplay and Ruby 3.1; no HTTPS: see `src/meson.build`). Port upstream commits with `git format-patch -1 HASH --stdout | git apply --3way
 --directory=mkxp-z`, and move `git-hash` on when catching up. `make mkxp-z` builds it into
-`BUILD/mkxp-z/stage`, which `make install` and `apk.sh -m` install as `lib/mkxp-z`, where the launcher
-looks for it. With `MKXPZ=ruby` (`apk.sh -r`) it links the newest Ruby whose
+`BUILD/mkxp-z/stage`, which `make install` and `make apk` install as `lib/mkxp-z`, where the launcher
+looks for it. With `MKXPZ=ruby` it links the newest Ruby whose
 development files are installed and writes that Ruby's library folders to `loadpath` for the launcher;
 `lib/rgss/ruby32.rb` puts back what Ruby 3.2 removed (`Fixnum`, `File.exists?`, `Object#=~`, taint).
 

@@ -14,14 +14,16 @@ test('source provenance inventory checks pass', () => {
 });
 
 test('inventory checks reject invalid classifications, stale entries and missing notices', () => {
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'pmjs-provenance-'));
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'pmjs-provenance-'));
+  const temporary = path.join(workspace, 'pmjs'), notices = path.join(workspace, 'LICENSES/pmjs');
   try {
     for (const directory of ['tools', 'third_party', 'runner', 'js/pmjs-plugins', 'test/assets']) {
       fs.mkdirSync(path.join(temporary, directory), { recursive: true });
     }
+    fs.mkdirSync(notices, { recursive: true });
     assert.equal(spawnSync('git', ['init', '-q', temporary]).status, 0);
     fs.copyFileSync(path.join(root, 'tools/check-provenance.cjs'), path.join(temporary, 'tools/check-provenance.cjs'));
-    fs.writeFileSync(path.join(temporary, 'LICENSE'), 'Synthetic notice');
+    fs.writeFileSync(path.join(notices, 'LICENSE'), 'Synthetic notice');
     fs.writeFileSync(path.join(temporary, 'runner/ordinary.cjs'), "'use strict';\n");
     const defaults = { origin: 'original', source: 'PMJS', license: 'MIT', notice: 'LICENSE' };
     const files = {};
@@ -53,5 +55,5 @@ test('inventory checks reject invalid classifications, stale entries and missing
     rejected(/Unclassified file: js\/pmjs-plugins\/sample.js/);
     files['js/pmjs-plugins/sample.js'] = { origin: 'compatibility', source: 'PMJS', license: 'MIT', notice: 'LICENSE' };
     assert.equal(check().status, 0);
-  } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
+  } finally { fs.rmSync(workspace, { recursive: true, force: true }); }
 });

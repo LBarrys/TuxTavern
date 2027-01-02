@@ -1,6 +1,6 @@
 'use strict';
 
-// mkxp-z/ builds (tools/apk.sh -m or -r) without warnings on GCC 15, Meson 1.12, CMake 4.5 and Ruby 4.0.
+// mkxp-z/ builds (MKXPZ=system or ruby) without warnings on GCC 15, Meson 1.12, CMake 4.5 and Ruby 4.0.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

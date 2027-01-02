@@ -9,7 +9,7 @@ git clone https://github.com/LBarrys/TuxTavern && cd TuxTavern
 make MKXPZ=system EASYWOLF=1 && doas make install
 ```
 
-Alpine: `doas sh tools/apk.sh -m -w`. Again after each `git pull`. Build packages: [wiki](wiki/Installing.md).
+Alpine: `doas make apk MKXPZ=system EASYWOLF=1`. Again after each `git pull`. Build packages: [wiki](wiki/Installing.md).
 
 ## Run
 

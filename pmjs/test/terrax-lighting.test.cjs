@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2016 Terraxz
 // SPDX-FileCopyrightText: 2026 PMJS contributors
 // SPDX-License-Identifier: MIT
-// Portions derived from TerraxLighting; see third_party/terrax.LICENSE.
+// Portions derived from TerraxLighting; see LICENSES/pmjs/terrax.LICENSE.
 'use strict';
 
 const test = require('node:test');

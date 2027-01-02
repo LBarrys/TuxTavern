@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
@@ -10,10 +11,18 @@ test('every licence REUSE.toml names has its text in LICENSES/, and every text t
   const named = new Set();
   for (const [, expression] of reuse.matchAll(/SPDX-License-Identifier = "([^"]+)"/g))
     for (const id of expression.split(/\s+(?:AND|OR|WITH)\s+|[()]/)) if (id.trim()) named.add(id.trim());
-  const texts = new Set(fs.readdirSync(path.join(root, 'LICENSES')).map(file => file.replace(/\.txt$/, '')));
+  const texts = new Set(fs.readdirSync(path.join(root, 'LICENSES')).filter(file => file.endsWith('.txt')).map(file => file.replace(/\.txt$/, '')));
   for (const id of named) assert.ok(texts.has(id), `LICENSES/${id}.txt is missing`);
-  // FTL: the FreeType notice in pmjs/THIRD_PARTY_NOTICES.md (PMJS links the system's FreeType).
+  // FTL: the FreeType notice in LICENSES/pmjs/THIRD_PARTY_NOTICES.md (PMJS links the system's FreeType).
   for (const id of texts) assert.ok(named.has(id) || id === 'FTL', `LICENSES/${id}.txt is not used`);
+});
+
+test('each engine keeps its licence files in LICENSES/, not in its own tree', () => {
+  for (const file of ['pmjs/LICENSE', 'pmjs/THIRD_PARTY_NOTICES.md', 'mkxp-z/COPYING', 'easywolf/LICENSE-MIT', 'easywolf/LICENSE-APACHE'])
+    assert.ok(fs.existsSync(path.join(root, 'LICENSES', file)), file);
+  const strays = execFileSync('git', ['-c', 'safe.directory=*', 'ls-files', '--cached', '--others', '--exclude-standard', 'pmjs', 'mkxp-z', 'easywolf'], { cwd: root, encoding: 'utf8' })
+    .split('\n').filter(file => /(^|[/.])(LICEN[SC]E|COPYING|OFL)([-.][^/]*)?$|THIRD_PARTY_NOTICES/.test(file) && fs.existsSync(path.join(root, file)));
+  assert.deepEqual(strays, []);
 });
 
 test('every path REUSE.toml names exists', () => {

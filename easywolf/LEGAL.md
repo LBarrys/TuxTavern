@@ -102,7 +102,7 @@ game they run in EasyWolf and that their use complies with applicable local laws
   Bruno Lopez and is licensed under the WTFPL 2.0. Attribution is provided in
   `crates/wolf-web/assets/README.md`.
 - **Selawik**, by Microsoft, is the menu font under the SIL Open Font License 1.1
-  (`crates/wolf-ui/fonts/OFL.txt`).
+  (`../LICENSES/easywolf/selawik.LICENSE`).
 - **Misaki Gothic**, the built-in bitmap font, was created by Num Kadoma (Little
   Limit) and is free to use and distribute.
 - The licences of the libraries in a release are listed in the
@@ -111,6 +111,6 @@ game they run in EasyWolf and that their use complies with applicable local laws
 ## Licence
 
 EasyWolf's source code and executables are dual-licensed under the MIT Licence
-and the Apache Licence 2.0, at your option. See [LICENSE-MIT](LICENSE-MIT) and
-[LICENSE-APACHE](LICENSE-APACHE). No license is granted to any third-party
+and the Apache Licence 2.0, at your option. See [LICENSE-MIT](../LICENSES/easywolf/LICENSE-MIT) and
+[LICENSE-APACHE](../LICENSES/easywolf/LICENSE-APACHE). No license is granted to any third-party
 trademarks or game content.

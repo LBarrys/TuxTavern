@@ -3,11 +3,9 @@ find_program(NODE_EXECUTABLE node REQUIRED)
 install(TARGETS pmjs_native LIBRARY DESTINATION lib)
 install(PROGRAMS tools/pmjs.sh DESTINATION bin RENAME pmjs)
 install(DIRECTORY js runner DESTINATION share/pmjs
-  FILES_MATCHING PATTERN "*.js" PATTERN "*.cjs" PATTERN "*.json" PATTERN "*.ttf" PATTERN "*.LICENSE")
+  FILES_MATCHING PATTERN "*.js" PATTERN "*.cjs" PATTERN "*.json" PATTERN "*.ttf")
 install(FILES tools/build-js-runtime.mjs tools/game-inspect.mjs tools/pmjs.mjs
   tools/package-self-test.cjs DESTINATION share/pmjs/tools)
-install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION .)
-install(DIRECTORY third_party/ DESTINATION share/pmjs/notices FILES_MATCHING PATTERN "*.LICENSE")
 
 configure_file(cmake/build-config.json.in build-config.json @ONLY)
 install(CODE "execute_process(COMMAND \"${NODE_EXECUTABLE}\" \"${CMAKE_CURRENT_SOURCE_DIR}/tools/install-manifest.mjs\"

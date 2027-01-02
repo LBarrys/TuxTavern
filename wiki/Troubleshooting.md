@@ -11,8 +11,8 @@ started `tt` from.
 | `tt: not found` or `env: node: not found` | Install Node.js 18 or newer: `tt` runs on it |
 | A plugin or script stops it, e.g. one that builds an HTML page | `TUXTAVERN_SKIP=PluginName tt GAME` leaves it out. Name several with commas |
 | XP/VX/VX Ace: one of TuxTavern's shims breaks it | `TUXTAVERN_RGSS_SKIP=name tt GAME` (names from `lib/rgss/`, without `.rb`) |
-| XP/VX/VX Ace isn't detected | TuxTavern was installed without mkxp-z: `make MKXPZ=system && doas make install`, or `doas sh tools/apk.sh -m` |
-| A WOLF RPG Editor game says it needs EasyWolf | `make EASYWOLF=1 && doas make install`, or `doas sh tools/apk.sh -w` (with the options you used before) |
+| XP/VX/VX Ace isn't detected | TuxTavern was installed without mkxp-z: `make MKXPZ=system && doas make install`, or `doas make apk MKXPZ=system` |
+| A WOLF RPG Editor game says it needs EasyWolf | `make EASYWOLF=1 && doas make install`, or `doas make apk EASYWOLF=1` (with the options you used before) |
 | "uses WOLF RPG Editor Pro protection" | EasyWolf can't run those games |
 | XP/VX/VX Ace: an online feature fails with `'https' scheme is not supported` | Expected: mkxp-z has no HTTPS here, only `http://` addresses |
 | Nothing opens | TuxTavern needs a Wayland session; it has no X11 support |

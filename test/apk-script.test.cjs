@@ -1,6 +1,6 @@
 'use strict';
 
-// tools/apk.sh builds the checkout into BusyLinux's local repository and installs it. It runs
+// make apk builds the checkout into BusyLinux's local repository and installs it. It runs
 // here in a private mount namespace, over empty /etc/apk, /root, /var/lib and /var/tmp, with
 // apk, cmake and openssl stand-ins that record what they were asked (make is the real one).
 const assert = require('node:assert/strict');
@@ -10,14 +10,14 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-const script = path.join(__dirname, '../tools/apk.sh');
-// The build packages apk.sh installs for these flags: its own lines that choose them, run alone.
-const packages = (...flags) => {
-  const text = fs.readFileSync(script, 'utf8');
+const checkout = path.join(__dirname, '..');
+const script = (...options) => execFileSync('make', ['-s', '-C', checkout, '--no-print-directory', 'apk-script', ...options], { encoding: 'utf8' });
+// The build packages it installs for these options: its own lines that choose them, run alone.
+const packages = (...options) => {
+  const text = script(...options);
   const lines = text.slice(text.indexOf('pc() {'), text.indexOf('makedepends="$makedepends openssl"'));
-  const mkxpz = flags.includes('-r') ? 'ruby' : flags.includes('-m') ? 'system' : '';
-  const ruby = flags.includes('-r') ? 1 : '', easywolf = flags.includes('-w') ? 1 : '';
-  return ` ${execFileSync('sh', ['-c', `mkxpz=${mkxpz} ruby=${ruby} easywolf=${easywolf} depends=\n${lines}\necho "$makedepends"`], { encoding: 'utf8' })
+  const chosen = text.match(/^mkxpz=.*$/m)[0];
+  return ` ${execFileSync('sh', ['-c', `${chosen} depends=\n${lines}\necho "$makedepends"`], { encoding: 'utf8' })
     .replace(/\s+/g, ' ')} `;
 };
 // Alpine only: /etc/apk is a mount point here, and creating it elsewhere would touch the host.
@@ -55,36 +55,37 @@ function run(root, installed, pinned = false, status = 0) {
   const result = spawnSync('unshare', ['-m', 'sh', '-c', `mount --make-rprivate / && ${setup} &&
     mkdir -p /etc/apk/keys && cp -a ${state}/. / 2>/dev/null; ${installed ? `echo ${installed} > /var/lib/installed;` : ''}
     ${pinned ? 'touch /var/lib/pinned;' : ''}
-    sh ${script}; status=$?; rm -rf ${state}; mkdir -p ${state}/etc ${state}/root ${state}/var;
+    make -s -C ${checkout} apk; status=$?; rm -rf ${state}; mkdir -p ${state}/etc ${state}/root ${state}/var;
     cp -a /etc/apk ${state}/etc/; cp -a /root/. ${state}/root/; cp -a /var/lib /var/tmp ${state}/var/; exit $status`],
   { env: { ...process.env, LOG: log, PATH: `${root}/bin:${process.env.PATH}` }, encoding: 'utf8' });
   assert.equal(result.status, status, result.stderr);
   return { calls: fs.readFileSync(log, 'utf8').trim().split('\n'), state, stderr: result.stderr };
 }
 
-test('apk.sh puts the installed TuxTavern back when the build packages cannot be installed', () => {
-  assert.match(fs.readFileSync(script, 'utf8'), /apk del -q tuxtavern [\s\S]*?then\n\s*\[ -z "\$installed" \] \|\| apk add -q tuxtavern@busylinux \|\| :\n\s*die "could not install/);
+test('make apk puts the installed TuxTavern back when the build packages cannot be installed', () => {
+  assert.match(script(), /apk del -q tuxtavern [\s\S]*?then\n\s*\[ -z "\$installed" \] \|\| apk add -q tuxtavern@busylinux \|\| :\n\s*die "could not install/);
 });
 
-test('apk.sh asks for SDL2 build files by what they provide, so sdl2-compat systems can build', () => {
+test('make apk asks for SDL2 build files by what they provide, so sdl2-compat systems can build', () => {
   assert.match(packages(), / build-base cmake samurai pkgconf git nodejs-dev linux-headers mesa-dev pc:sdl2 /);
   assert.doesNotMatch(packages(), /\bsdl2-dev\b/);
 });
 
-test('apk.sh builds and stages through the Makefile, outside the checkout', () => {
-  const text = fs.readFileSync(script, 'utf8');
+test('make apk builds and stages through the Makefile, outside the checkout', () => {
+  const text = script();
   assert.match(text, /CARGO_HOME="\$WORK\/cargo" make -C "\$src" install MKXPZ="\$mkxpz" EASYWOLF="\$easywolf" PREFIX=\/usr DESTDIR="\$WORK\/pkg" BUILD="\$WORK\/build"/);
+  assert.match(text, /--info license:GPL-3\.0-only /, 'the licence of the whole');
   assert.doesNotMatch(text, /cmake (-S|--build|--install)|meson (setup|compile|install)|cargo build/, 'the build is the Makefile\'s alone');
 });
 
-test('apk.sh packages the checkout and installs it from the local repository', { skip: !usable && 'needs Alpine, root and unshare' }, () => {
+test('make apk packages the checkout and installs it from the local repository', { skip: !usable && 'needs Alpine, root and unshare' }, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tuxtavern-apk-'));
   fs.mkdirSync(path.join(root, 'bin'));
   fs.mkdirSync(path.join(root, 'state', 'etc', 'apk'), { recursive: true });
   fs.writeFileSync(path.join(root, 'state', 'etc', 'apk', 'repositories'), 'https://alpine/edge/main\n');
   for (const [name, body] of Object.entries(stubs))
     fs.writeFileSync(path.join(root, 'bin', name), '#!/bin/sh\n' + body + '\n', { mode: 0o755 });
-  const day = execFileSync('git', ['-c', 'safe.directory=*', '-C', path.dirname(script), 'log', '-1',
+  const day = execFileSync('git', ['-c', 'safe.directory=*', '-C', checkout, 'log', '-1',
     '--format=%cd', '--date=format:%Y%m%d'], { encoding: 'utf8' }).trim();
   const version = `0.1.0_git${day}`;
   const repo = path.join(root, 'state', 'var', 'lib', 'busylinux', 'repo', 'x86_64');
@@ -113,39 +114,38 @@ test('apk.sh packages the checkout and installs it from the local repository', {
   fs.rmSync(root, { recursive: true });
 });
 
-test('apk.sh -m builds mkxp-z with Alpine libraries and depends on what it links to', () => {
-  const text = fs.readFileSync(script, 'utf8');
+test('make apk MKXPZ=system builds mkxp-z with Alpine libraries and depends on what it links to', () => {
+  const text = script();
   for (const pkg of ['meson', 'ruby', 'bison', 'pc:SDL2_image', 'pc:SDL2_ttf', 'pc:openal', 'pc:physfs', 'pc:fluidsynth'])
-    assert.ok(packages('-m').includes(` ${pkg} `), pkg);
-  assert.doesNotMatch(packages('-m'), /pc:openssl/, 'mkxp-z has no HTTPS');
-  assert.doesNotMatch(packages(), / meson /, 'nor without -m');
+    assert.ok(packages('MKXPZ=system').includes(` ${pkg} `), pkg);
+  assert.doesNotMatch(packages('MKXPZ=system'), /pc:openssl/, 'mkxp-z has no HTTPS');
+  assert.doesNotMatch(packages(), / meson /, 'nor without MKXPZ');
   assert.match(text, /for exe in "\$WORK\/pkg\/usr\/lib\/tuxtavern\/lib"\/mkxp-z\/mkxp-z\.\* .*\/lib\/easywolf\/wolf-desktop"/);
   assert.match(text, /depends="\$depends \$\(ldd "\$exe"/);
-  const usage = spawnSync('sh', [script, '--bogus'], { encoding: 'utf8' });
-  assert.equal(usage.status, 1);
-  assert.match(usage.stderr, /usage: .*apk\.sh \[-m \| --mkxp-z\] \[-r/);
+  const refused = spawnSync('make', ['-s', '-C', checkout, 'apk', 'MKXPZ=bogus'], { encoding: 'utf8' });
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /make apk: MKXPZ is system or ruby, not bogus/);
 });
 
-test('apk.sh -w builds EasyWolf, with or without mkxp-z, and depends on what it links to and opens', () => {
-  for (const flags of [['-w'], ['-r', '-w']]) assert.match(packages(...flags), / rust cargo so:libudev\.so\.1 pc:alsa pc:fontconfig musl-utils /);
+test('make apk EASYWOLF=1 builds EasyWolf, with or without mkxp-z, and depends on what it links to and opens', () => {
+  for (const flags of [['EASYWOLF=1'], ['MKXPZ=ruby', 'EASYWOLF=1']]) assert.match(packages(...flags), / rust cargo so:libudev\.so\.1 pc:alsa pc:fontconfig musl-utils /);
   // eudev-dev, the only pc:libudev, conflicts with libudev-zero.
-  assert.doesNotMatch(packages('-r', '-w'), /pc:libudev|eudev/);
-  assert.match(fs.readFileSync(path.join(path.dirname(script), '../easywolf/Cargo.lock'), 'utf8'), /name = "libudev-sys"\nversion = "[^"]+"\ndependencies/, 'from third_party/, not crates.io');
-  assert.match(packages('-r', '-w'), / meson .* ruby-dev /);
-  assert.doesNotMatch(packages('-w'), / meson /);
-  assert.doesNotMatch(packages('-m'), / cargo /);
-  assert.match(packages('-m'), / musl-utils /, 'which has ldd');
-  const text = fs.readFileSync(script, 'utf8');
-  assert.match(text, /-w \| --easywolf\) easywolf=1 ;;/);
+  assert.doesNotMatch(packages('MKXPZ=ruby', 'EASYWOLF=1'), /pc:libudev|eudev/);
+  assert.match(fs.readFileSync(path.join(checkout, 'easywolf/Cargo.lock'), 'utf8'), /name = "libudev-sys"\nversion = "[^"]+"\ndependencies/, 'from third_party/, not crates.io');
+  assert.match(packages('MKXPZ=ruby', 'EASYWOLF=1'), / meson .* ruby-dev /);
+  assert.doesNotMatch(packages('EASYWOLF=1'), / meson /);
+  assert.doesNotMatch(packages('MKXPZ=system'), / cargo /);
+  assert.match(packages('MKXPZ=system'), / musl-utils /, 'which has ldd');
+  const text = script();
   assert.match(text, /depends="\$depends so:libwayland-client\.so\.0 so:libwayland-egl\.so\.1 so:libxkbcommon\.so\.0"/);
 });
 
-test('apk.sh -r builds mkxp-z with Alpine\'s Ruby', () => {
-  assert.match(packages('-r'), / pc:SDL2_image .* ruby-dev /);
-  assert.match(fs.readFileSync(script, 'utf8'), /\[ -z "\$ruby" \] \|\| mkxpz=ruby/);
+test('make apk MKXPZ=ruby builds mkxp-z with Alpine\'s Ruby', () => {
+  assert.match(packages('MKXPZ=ruby'), / pc:SDL2_image .* ruby-dev /);
+  assert.match(script('MKXPZ=ruby'), /^mkxpz='ruby' /m);
 });
 
-test('apk.sh removes an installed TuxTavern whose libraries keep the build packages out, and rebuilds it',
+test('make apk removes an installed TuxTavern whose libraries keep the build packages out, and rebuilds it',
   { skip: !usable && 'needs Alpine, root and unshare' }, () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tuxtavern-apk-'));
     fs.mkdirSync(path.join(root, 'bin'));

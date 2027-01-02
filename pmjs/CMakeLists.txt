@@ -110,9 +110,9 @@ add_library(pmjs_native MODULE
   src/node/node_addon_resources.cpp
   src/node/node_addon_assets.cpp
   src/node/node_addon_runtime.cpp)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/third_party/effekseer.LICENSE" PMJS_EFFECTS_LICENSE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../LICENSES/pmjs/effekseer.LICENSE" PMJS_EFFECTS_LICENSE)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/effekseer.LICENSE")
+  "${CMAKE_CURRENT_SOURCE_DIR}/../LICENSES/pmjs/effekseer.LICENSE")
 configure_file(src/effects/effects_license.hpp.in generated/effects_license.hpp @ONLY)
 target_include_directories(pmjs_native PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(pmjs_native PRIVATE src)

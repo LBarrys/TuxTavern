@@ -41,7 +41,7 @@ their structure and are not dependencies; EasyWolf's parsers are its own:
 
 - The menus are drawn with [Selawik](https://github.com/microsoft/Selawik) by Microsoft (SIL Open
   Font License 1.1), with one glyph added under another name: see
-  [`crates/wolf-ui/fonts/`](crates/wolf-ui/fonts/OFL.txt).
+  [`crates/wolf-ui/fonts/`](../LICENSES/easywolf/selawik.LICENSE).
 - **Misaki Gothic**, the built-in 8 x 8 bitmap font, is by Num Kadoma
   ([Little Limit](https://littlelimit.net/misaki.htm)): free to use, copy, modify and distribute,
   without warranty.
@@ -61,4 +61,4 @@ their structure and are not dependencies; EasyWolf's parsers are its own:
 
 EasyWolf is an independent, clean-room implementation of the WOLF RPG Editor player. It is
 distributed under the terms of both the **MIT License** and the **Apache License (Version 2.0)**,
-at your option: see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).
+at your option: see [LICENSE-MIT](../LICENSES/easywolf/LICENSE-MIT) and [LICENSE-APACHE](../LICENSES/easywolf/LICENSE-APACHE).

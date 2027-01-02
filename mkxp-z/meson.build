@@ -204,13 +204,6 @@ endif
 
 foreach install_tag : global_install_tags
     install_data(
-        gplv3_features.length() != 0 ? 'assets/LICENSE.mkxp-z-with-https.txt' : 'COPYING',
-        rename: 'LICENSE.txt',
-        install_dir: '.',
-        install_tag: install_tag,
-    )
-
-    install_data(
         'mkxp.json',
         install_dir: '.',
         install_tag: install_tag,

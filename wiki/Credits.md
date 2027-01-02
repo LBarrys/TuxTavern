@@ -19,6 +19,7 @@
 
 ## Licences
 
-GPL-3.0 as a whole (`LICENSE`). PMJS's files stay MIT (`pmjs/LICENSE`), EasyWolf's MIT or
+GPL-3.0 as a whole (`LICENSE`). PMJS's files stay MIT (`LICENSES/pmjs/LICENSE`), EasyWolf's MIT or
 Apache-2.0; the shims in `lib/rgss/` are
-CC0. `REUSE.toml` says which file is under which licence, and `LICENSES/` holds the texts.
+CC0. `REUSE.toml` says which file is under which licence, and `LICENSES/` holds the texts, with
+each engine's own notices in `LICENSES/pmjs/`, `LICENSES/mkxp-z/` and `LICENSES/easywolf/`.

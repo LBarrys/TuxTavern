@@ -31,9 +31,9 @@ function which(name) {
 }
 const json = JSON.stringify;
 // How to install TuxTavern's MV/MZ runtime from a checkout, and mkxp-z and EasyWolf, built the same way.
-function pmjsHint() { return which('apk') ? 'doas sh tools/apk.sh' : 'make && doas make install'; }
-function mkxpzHint() { return which('apk') ? 'doas sh tools/apk.sh -m' : 'make MKXPZ=system && doas make install'; }
-function easywolfHint() { return which('apk') ? 'doas sh tools/apk.sh -w' : 'make EASYWOLF=1 && doas make install'; }
+function pmjsHint() { return which('apk') ? 'doas make apk' : 'make && doas make install'; }
+function mkxpzHint() { return which('apk') ? 'doas make apk MKXPZ=system' : 'make MKXPZ=system && doas make install'; }
+function easywolfHint() { return which('apk') ? 'doas make apk EASYWOLF=1' : 'make EASYWOLF=1 && doas make install'; }
 
 // A path pattern under DIR (* and ? within one folder), any letter case, its matches in name order.
 function globCi(dir, pattern) {

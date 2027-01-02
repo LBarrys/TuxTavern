@@ -145,7 +145,7 @@ test('the Makefile builds each engine with its own build system, and installs th
   const bin = `${fx}/mk/bin`, noninja = `${fx}/mk/noninja`, log = `${fx}/mk/log`, build = `${fx}/mk/build`;
   script(`${bin}/cmake`, `echo "cmake $*" >>"$MK_LOG"
 case $1 in
---install) d=$DESTDIR$4; echo "  DESTDIR=$DESTDIR launcher-first=$([ -x "$d/bin/tt" ] && [ -f "$d/share/tuxtavern/editor.js" ] && echo yes)" >>"$MK_LOG"
+--install) d=$DESTDIR$4; echo "  DESTDIR=$DESTDIR launcher-first=$([ -x "$d/bin/tt" ] && [ -f "$d/share/tuxtavern/editor.js" ] && echo yes) engines=$(ls "$d/lib" 2>/dev/null | tr '\\n' ' ')" >>"$MK_LOG"
 	mkdir -p "$d/lib" && : >"$d/build-info.json" ;;
 -S) mkdir -p "$4" && : >"$4/CMakeCache.txt" ;;
 esac
@@ -181,6 +181,7 @@ esac
   check('the native add-on', out, `cmake --build ${build}/pmjs --target pmjs_native`);
   check('and install puts it in PREFIX/lib/tuxtavern', out, `cmake --install ${build}/pmjs --prefix ${home}/lib/tuxtavern`);
   check('after the launcher and its library, so build-info.json lists them', out, 'launcher-first=yes');
+  ok('with every licence, each engine\'s in its own directory', ['GPL-3.0-only.txt', 'pmjs/LICENSE', 'mkxp-z/COPYING', 'easywolf/LICENSE-MIT'].every(file => exists(`${home}/lib/tuxtavern/LICENSES/${file}`)));
   check('with a wrapper, as bin/tt finds its files from its own path', read(`${home}/bin/tt`), `exec "${home}/lib/tuxtavern/bin/tt" "$@"`);
   ok('and removes the wrapper of the old tuxtavern command', !exists(`${home}/bin/tuxtavern`));
   write(`${home}/bin/tuxtavern`, "someone else's\n");
@@ -194,7 +195,7 @@ esac
   fs.rmSync(build, { recursive: true, force: true });
   out = mk(['pmjs'], { path: noninja }); check('without Ninja, CMake writes Makefiles', out, '-G Unix Makefiles');
   out = mk(['install', 'PREFIX=/usr', `DESTDIR=${fx}/dest`]);
-  check('DESTDIR stages the install for a package (apk.sh)', out, `cmake --install ${build}/pmjs --prefix /usr/lib/tuxtavern`);
+  check('DESTDIR stages the install for a package (make apk)', out, `cmake --install ${build}/pmjs --prefix /usr/lib/tuxtavern`);
   check('CMake installing under DESTDIR', out, `DESTDIR=${fx}/dest launcher-first=yes`);
   check('its wrapper names where the package installs', read(`${fx}/dest/usr/bin/tt`), 'exec "/usr/lib/tuxtavern/bin/tt" "$@"');
 
@@ -204,7 +205,7 @@ esac
   ok('and installs it as lib/mkxp-z, leaving the checkout alone',
     exists(`${home}/lib/tuxtavern/lib/mkxp-z/mkxp-z.x86_64`) && !exists(`${root}/mkxp-z/build`));
   check("recording the upstream commit and TuxTavern's, for --info", read(`${home}/lib/tuxtavern/lib/mkxp-z/VERSION`), 'f02d586 (TuxTavern 1234567)');
-  // apk.sh: DESTDIR reaches every command make runs, and Meson's install obeys it.
+  // make apk: DESTDIR reaches every command make runs, and Meson's install obeys it.
   out = mk(['install', 'MKXPZ=ruby', 'PREFIX=/usr', `DESTDIR=${fx}/pkg`]);
   ok(`with DESTDIR, mkxp-z still installs into its stage, and so into the package:\n${out}`,
     exists(`${fx}/pkg/usr/lib/tuxtavern/lib/mkxp-z/mkxp-z.x86_64`));
@@ -221,6 +222,7 @@ esac
   ok('without EASYWOLF, no EasyWolf', !out.includes('cargo') && !exists(`${home}/lib/tuxtavern/lib/easywolf`));
   out = mk(['install', 'EASYWOLF=1', `PREFIX=${home}`]);
   check('EASYWOLF=1 builds easywolf/ with Cargo and the libraries Cargo.lock names', out, `cargo build --release --locked -p wolf-desktop pwd=${root}/easywolf`);
+  check('before PMJS lists the installed files, which pmjs self-test compares', out, 'engines=easywolf mkxp-z');
   check('without unwind tables and with packed relocations: 2.6 MB smaller', out, '-C force-unwind-tables=no -C link-arg=-Wl,-z,pack-relative-relocs');
   ok('in BUILD, leaving the checkout alone, and installs it as lib/easywolf', exists(`${home}/lib/tuxtavern/lib/easywolf/wolf-desktop`) && !exists(`${root}/easywolf/target`));
   check("recording the upstream commit and TuxTavern's, for --info", read(`${home}/lib/tuxtavern/lib/easywolf/VERSION`), '32bda6f (TuxTavern 1234567)');
@@ -234,8 +236,8 @@ test('the shell scripts left parse under bash, dash and BusyBox sh', () => {
   const { ok, done } = checks();
   const shells = [['bash'], ['dash'], ['busybox', 'sh']].filter(([command]) => have(command));
   for (const shell of shells) {
-    for (const file of ['tools/apk.sh', 'pmjs/tools/pmjs.sh']) {
-      const result = childProcess.spawnSync(shell[0], [...shell.slice(1), '-n', file], { cwd: root, encoding: 'utf8' });
+    for (const [file, input] of [['pmjs/tools/pmjs.sh'], ['make apk', childProcess.execFileSync('make', ['-s', 'apk-script'], { cwd: root })]]) {
+      const result = childProcess.spawnSync(shell[0], [...shell.slice(1), '-n', ...(input ? [] : [file])], { cwd: root, input, encoding: 'utf8' });
       ok(`${file} parses under ${shell.join(' ')}: ${result.stderr}`, result.status === 0);
     }
   }
@@ -262,7 +264,7 @@ test('the launcher finds an installed mkxp-z', () => {
   out = tuxtavern(['-i', `${inst}/xp`], { PATH: `${fx}/pathmk:${fx}/pm/apt:${minbin}` });
   check('an mkxp-z on PATH (the old build-mkxp-z.sh) is not used', out, 'runtime: mkxp-z not installed');
   out = tuxtavern([`${inst}/xp`], { PATH: `${fx}/pm/apk:${minbin}`, WAYLAND_DISPLAY: 'wayland-0' });
-  check('on Alpine through the package script', out, 'XP/VX/VX Ace games need mkxp-z (doas sh tools/apk.sh -m in a TuxTavern checkout)');
+  check('on Alpine through the package script', out, 'XP/VX/VX Ace games need mkxp-z (doas make apk MKXPZ=system in a TuxTavern checkout)');
   done();
 });
 
@@ -276,7 +278,7 @@ test('WOLF RPG Editor games run on an installed EasyWolf, on Wayland only', () =
   let out = tuxtavern(['-i', game], { PATH: minbin }, options);
   check('without one it says how to get it', out, 'runtime: EasyWolf not installed (make EASYWOLF=1 && doas make install in a TuxTavern checkout)');
   out = tuxtavern([game], { PATH: `${fx}/pm/apk:${minbin}` }, options);
-  check('on Alpine through the package script', out, 'WOLF RPG Editor games need EasyWolf (doas sh tools/apk.sh -w in a TuxTavern checkout)');
+  check('on Alpine through the package script', out, 'WOLF RPG Editor games need EasyWolf (doas make apk EASYWOLF=1 in a TuxTavern checkout)');
   script(`${inst}/lib/easywolf/wolf-desktop`, 'echo "easywolf renderer=$EASYWOLF_RENDERER args=$#:$1:$2 cheat=$TUXTAVERN_CHEAT"\n'); write(`${inst}/lib/easywolf/VERSION`, '32bda6f (TuxTavern 1234567)\n');
   out = tuxtavern(['-i', game], { PATH: minbin }, options);
   check('--info shows which EasyWolf make built', out, `runtime: ${inst}/lib/easywolf/wolf-desktop (32bda6f (TuxTavern 1234567))`);
@@ -370,7 +372,7 @@ test('MV and MZ games run on pmjs, with the cheat menu, settings and the player\
 
   let out = tuxtavern([`${fx}/mv`], { PATH: '/usr/bin:/bin' }); check('without pmjs it says how to get it', out, 'MV/MZ games need pmjs');
   out = tuxtavern([`${fx}/mv`], { PATH: `${fx}/pm/apk:${minbin}` });
-  check('on Alpine it names the apk package script', out, 'MV/MZ games need pmjs (doas sh tools/apk.sh in a TuxTavern checkout)');
+  check('on Alpine it names the apk package script', out, 'MV/MZ games need pmjs (doas make apk in a TuxTavern checkout)');
   out = tuxtavern([`${fx}/mv`], { PATH: `${fx}/pm/apt:${minbin}` });
   check('elsewhere the Makefile', out, 'MV/MZ games need pmjs (make && doas make install in a TuxTavern checkout)');
   out = game([`${fx}/mv`]);

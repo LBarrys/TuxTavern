@@ -119,19 +119,19 @@ pacman -S --needed rust alsa-lib systemd-libs fontconfig
 ## Alpine (and BusyLinux)
 
 ```sh
-doas sh tools/apk.sh -m -w
+doas make apk MKXPZ=system EASYWOLF=1
 ```
 
 This builds the same thing as an apk package (`tuxtavern`), signs it with `/root/keys/local.rsa` and
 installs it, so `apk` knows every file. Build packages are installed only for the build and removed
-afterwards; you don't install them yourself. `-m` is `MKXPZ=system`, `-r` is `MKXPZ=ruby`
-and `-w` is `EASYWOLF=1`. Leave out what you don't need.
+afterwards; you only need `make` itself (`doas apk add make`). `MKXPZ=ruby` uses Alpine's Ruby. Leave
+out what you don't need.
 
 ## Updating
 
 ```sh
 git pull
-make MKXPZ=system && doas make install        # or: doas sh tools/apk.sh -m
+make MKXPZ=system && doas make install        # or: doas make apk MKXPZ=system
 ```
 
 Use the same options as the first time. `make` only rebuilds what changed. Caches made by the old

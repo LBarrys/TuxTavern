@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: OFL-1.1
 'use strict';
 
-// Bitmap fallback derived from the bundled test font. See fallback-font.LICENSE.
+// Bitmap fallback derived from the bundled test font. See LICENSES/pmjs/fallback-font.LICENSE.
 // Error diagnostics must remain readable when game fonts fail to load.
 (function() {
   var glyphs = [

@@ -23,18 +23,19 @@ github.com/Mysterken/EasyWolf) and, for now, mkxp-z (XP/VX/VX Ace).
 - Upstream changes (bbbreaddd/pmjs, mkxp-z, EasyWolf): understand the core of each change, then implement it only
   if TuxTavern needs it, and say why either way. Never merge wholesale.
 - Respect licences: GPL-3.0 as a whole; `pmjs/` keeps MIT, `easywolf/` MIT OR Apache-2.0, `lib/rgss/` is CC0; update `REUSE.toml`.
+  Each engine's licence files are in `LICENSES/pmjs/`, `LICENSES/mkxp-z/` and `LICENSES/easywolf/`, not in its tree.
 
 ## Code
 
 - Match the surrounding style; comments only where the why isn't obvious.
 - Every change gets a test that fails without it. All must pass:
-  - `node --test test/*.test.cjs` (launcher, `lib/`, the RGSS shims, `Makefile`, `apk.sh`, `REUSE.toml`;
+  - `node --test test/*.test.cjs` (launcher, `lib/`, the RGSS shims, `Makefile`, `REUSE.toml`;
     `launcher.test.cjs` runs `tt` as a user does, with stand-ins in `test/launcher/`)
   - in `pmjs/`: `npm test`, `npx eslint js runner tools test`; `ctest` (offscreen through EGL: no display server)
 - `tt` is Node.js (18 or newer; CommonJS, Node's own modules only). It hands its process over to the
   game (`process.execve`, through `/bin/sh` to raise the open-files limit) rather than run beside it;
   Node before 22.15 has no `execve`, so there the game runs as its child.
-- `pmjs/tools/pmjs.sh` and `tools/apk.sh` are POSIX sh: `shellcheck` clean, run under
+- `pmjs/tools/pmjs.sh` and the `Makefile`'s `apk` script (`make -s apk-script`) are POSIX sh: `shellcheck` clean, run under
   bash, dash and BusyBox sh. The `Makefile` builds each engine with its own build system (pmjs/: CMake,
   mkxp-z/: Meson, easywolf/: Cargo) and installs; its recipes are POSIX sh too.
 - MV/MZ: behave like NW.js (e.g. `require`/`process` in the page, no `module`/`exports`).
