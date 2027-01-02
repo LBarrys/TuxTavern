@@ -1736,6 +1736,29 @@ fn a_picture_moves_to_minus_one_million_instead_of_staying() {
     assert_eq!((look.x, look.y), (far, far));
 }
 
+/// MY's timing gauges (common events 807, 809 and 811) grow a bar along their window with zoom
+/// mode 2: the move is theirs, at 200%.
+#[test]
+fn a_zoom_of_one_side_leaves_the_other() {
+    const SAME: i32 = -1_000_000;
+    let zooms = |mode: i32| {
+        let mut world = EventWorld::default();
+        let moved = [
+            mode << 20 | 0x1_0F01, 1, 0, 0, 0, SAME, SAME, 0, 0, 200, SAME, 0, 0x0100_0000,
+        ];
+        let commands = [show_at(1, 40, 30), picture(&moved, "")];
+        let mut interpreter = EventInterpreter::new();
+        interpreter.start(SCOPE, &commands);
+        interpreter.resume(&ControlInput::press(InputSnapshot::NONE), &mut world);
+        let look = world.pictures.get(1).expect("shown").look;
+        (look.zoom_width, look.zoom_height)
+    };
+    assert_eq!(zooms(0), (200, 200));
+    assert_eq!(zooms(1), (100, 200));
+    assert_eq!(zooms(2), (200, 100));
+    assert_eq!(zooms(4), (100, 100));
+}
+
 /// Command 124 writing the hero's screen X (`field` 6) or Y (7) into `dest`.
 fn read_hero_screen(dest: i32, field: i32) -> EventCommand {
     command(124, &[dest, 0x1000, -2, field])

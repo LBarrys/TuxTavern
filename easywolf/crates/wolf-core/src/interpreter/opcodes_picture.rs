@@ -12,6 +12,8 @@ pub(super) const PICTURE_RANGE: i32 = 0x0100_0000;
 pub(super) const PICTURE_LINK_TO_SCROLL: i32 = 0x0200_0000;
 pub(super) const PICTURE_FREE_TRANSFORM: i32 = 0x0400_0000;
 /// Header bits 20..24 of a show or move: the zoom mode.
+pub(super) const ZOOM_HEIGHT: i32 = 1;
+pub(super) const ZOOM_WIDTH: i32 = 2;
 pub(super) const ZOOM_SEPARATE: i32 = 3;
 pub(super) const ZOOM_SAME: i32 = 4;
 /// `int_args[12]` bit 24: keep the picture's color.
@@ -395,8 +397,8 @@ pub(super) fn picture_file(mut name: String) -> String {
 /// `3` window from the file in `str_args[0]`, `4` window from string
 /// variable `int_args[11]`), bits 8..12 the blend mode (`0xF` same), bits
 /// 12..16 the anchor ([`Anchor::from_code`]), bit 16 relative position, bits
-/// 20..24 the zoom mode (`3` separate width and height, `4` same), bit 24 a
-/// range of IDs, bit 25 linked to the map scroll, bit 26 free transform.
+/// 20..24 the zoom mode (`1` height only, `2` width only, `3` separate width
+/// and height, `4` same), bit 24 a range of IDs, bit 25 linked to the map scroll, bit 26 free transform.
 ///
 /// Show and move: `[header, id, ticks, divisions or window width, divisions
 /// or window height, pattern, opacity, x, y, zoom, angle, string variable,
@@ -504,6 +506,10 @@ fn picture_change(
     let (zoom_width, zoom_height) = match (header >> 20) & 0x0F {
         _ if free_transform.is_some() => (None, None),
         ZOOM_SAME => (None, None),
+        // The timing gauges of MY stretch a 12x12 picture along their window with mode 2. No
+        // game seen uses 1: it is taken for the other half of the pair.
+        ZOOM_HEIGHT => (None, zoom),
+        ZOOM_WIDTH => (zoom, None),
         ZOOM_SEPARATE => (zoom, a.keep(18)),
         _ => (zoom, zoom),
     };
