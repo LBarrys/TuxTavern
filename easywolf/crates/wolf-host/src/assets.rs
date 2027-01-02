@@ -1389,14 +1389,20 @@ pub fn load_text_colors(databases: &Databases) -> Vec<Color> {
 /// and keeps the cell or the rectangle the tag selects (`None` when that
 /// is empty or outside the image).
 pub fn load_inline_image(data: &dyn GameFiles, image: &InlineImage) -> Option<Texture> {
-    load_picture_texture(data, &picture_path(image))
+    picture_paths(image)
+        .iter()
+        .find_map(|path| load_picture_texture(data, path))
 }
 
-/// The picture path of an inline image, tag included: an `\img` path as written, an icon's file.
-fn picture_path(image: &InlineImage) -> String {
+/// The picture paths of an inline image to try, tag included: an `\img` path as written, an icon's file.
+///
+/// An icon may be named without the zeros: Game.exe lists `icon???.png`, which on Windows also
+/// finds `icon50.png` (MY ships its icons 50 to 53 so).
+fn picture_paths(image: &InlineImage) -> Vec<String> {
     match image {
-        InlineImage::File(path) => path.clone(),
-        InlineImage::Icon(_) => image.file(),
+        InlineImage::File(path) => vec![path.clone()],
+        InlineImage::Icon(id @ 0..100) => vec![image.file(), format!("BasicData/icon{id}.png")],
+        InlineImage::Icon(_) => vec![image.file()],
     }
 }
 
@@ -1433,7 +1439,9 @@ pub fn picture_image_size_divided(
 /// The `(width, height)` of an icon's or inline image's image, as [`load_inline_image`] would
 /// load it, from its file's header alone ([`picture_image_size`]).
 pub fn inline_image_size(data: &dyn GameFiles, image: &InlineImage) -> Option<(u32, u32)> {
-    picture_image_size(data, &picture_path(image))
+    picture_paths(image)
+        .iter()
+        .find_map(|path| picture_image_size(data, path))
 }
 
 /// Where a new game starts: the map ID and tile of the system database's
@@ -2079,6 +2087,17 @@ mod tests {
         }
         let icon = InlineImage::Icon(2);
         assert_eq!(inline_image_size(&files, &icon), Some((7, 5)));
+        // Named without the zeros; the name with them comes first.
+        files.insert("BasicData/icon50.png", png_bytes(4, 3));
+        files.insert("BasicData/icon2.png", png_bytes(1, 1));
+        let icon = InlineImage::Icon(50);
+        assert_eq!(inline_image_size(&files, &icon), Some((4, 3)));
+        assert!(load_inline_image(&files, &icon).is_some());
+        assert_eq!(
+            inline_image_size(&files, &InlineImage::Icon(2)),
+            Some((7, 5))
+        );
+        assert_eq!(inline_image_size(&files, &InlineImage::Icon(51)), None);
         assert_eq!(
             picture_image_size(&files, "CharaChip/sheet.png"),
             Some((6, 4))
